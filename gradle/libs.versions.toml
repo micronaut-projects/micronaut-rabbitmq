@@ -1,8 +1,8 @@
 [versions]
-micronaut = "5.2.23"
-micronaut-platform = "5.2.6"
+micronaut = "5.2.26"
+micronaut-platform = "5.2.8"
 micronaut-test = "5.0.0"
-micronaut-gradle-plugin = "5.0.2"
+micronaut-gradle-plugin = "5.1.0"
 
 awaitility = '4.3.0'
 jsr305 = "3.0.2"
