@@ -219,21 +219,12 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 }
             };
 
-            final EventuallyUpListener registerConsumersAndPublishEvent = c -> {
-                synchronized (registration) {
-                    // a connection that comes up as this advice closes registers nothing for it
-                    if (closed) {
-                        return;
-                    }
-                    for (int idx = 0; idx < numberOfConsumers; idx++) {
-                        String consumerTag = methodTag + "[" + idx + "]";
-                        LOG.debug("Registering a consumer to queue [{}] with client tag [{}]", queue, consumerTag);
-                        consumers.add(new RecoverableConsumerWrapper(queue, consumerTag, executorService,
-                                exclusive, arguments, channelPool, prefetch, deliverCallback, autoAcknowledgment));
-                    }
-                }
-                startedEventPublisher.publishEvent(new RabbitConsumerStarted(bean, method.getMethodName(), queue));
-            };
+            final EventuallyUpListener registerConsumersAndPublishEvent = c -> registerConsumers(numberOfConsumers, idx -> {
+                String consumerTag = methodTag + "[" + idx + "]";
+                LOG.debug("Registering a consumer to queue [{}] with client tag [{}]", queue, consumerTag);
+                return new RecoverableConsumerWrapper(queue, consumerTag, executorService,
+                        exclusive, arguments, channelPool, prefetch, deliverCallback, autoAcknowledgment);
+            }, () -> startedEventPublisher.publishEvent(new RabbitConsumerStarted(bean, method.getMethodName(), queue)));
 
             try {
                 startingEventPublisher.publishEvent(new RabbitConsumerStarting(bean, method.getMethodName(), queue));
@@ -248,6 +239,27 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 }
             }
         }
+    }
+
+    /**
+     * Registers the consumers of a queue, then tells they started, unless this advice is closed: a connection that
+     * comes up as this advice closes registers nothing for it.
+     *
+     * @param numberOfConsumers The number of consumers
+     * @param consumer          Creates the consumer of the given index
+     * @param started           Tells the consumers started, once they are registered
+     * @throws IOException if a consumer cannot subscribe to the queue
+     */
+    private void registerConsumers(int numberOfConsumers, ConsumerFactory consumer, Runnable started) throws IOException {
+        synchronized (registration) {
+            if (closed) {
+                return;
+            }
+            for (int idx = 0; idx < numberOfConsumers; idx++) {
+                consumers.add(consumer.create(idx));
+            }
+        }
+        started.run();
     }
 
     private ChannelPool getChannelPool(ExecutableMethod<?, ?> method) {
@@ -349,6 +361,19 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          * @param message the delivered message
          */
         void handle(Channel channel, Delivery message);
+    }
+
+    /**
+     * Creates the consumer of a queue with the given index.
+     */
+    @FunctionalInterface
+    private interface ConsumerFactory {
+        /**
+         * @param idx The index of the consumer
+         * @return The consumer
+         * @throws IOException if the consumer cannot subscribe to the queue
+         */
+        RecoverableConsumerWrapper create(int idx) throws IOException;
     }
 
     /**
