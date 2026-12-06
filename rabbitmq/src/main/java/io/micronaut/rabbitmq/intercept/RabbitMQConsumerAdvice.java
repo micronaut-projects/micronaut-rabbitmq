@@ -54,6 +54,7 @@ import io.micronaut.rabbitmq.serdes.RabbitMessageSerDes;
 import io.micronaut.rabbitmq.serdes.RabbitMessageSerDesRegistry;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -91,6 +92,9 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
     private final ConversionService conversionService;
     private final Map<String, ChannelPool> channelPools;
     private final List<RecoverableConsumerWrapper> consumers = new CopyOnWriteArrayList<>();
+    private final List<Runnable> pendingRegistrations = new CopyOnWriteArrayList<>();
+    private final Object registration = new Object();
+    private boolean closed;
 
     /**
      * Default constructor.
@@ -156,75 +160,15 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
 
             Map<String, Object> arguments = retrieveArguments(method);
             Object bean = getExecutableMethodBean(beanDefinition, method);
-            boolean isVoid = method.getReturnType().isVoid();
 
-            DefaultExecutableBinder<RabbitConsumerState> binder = new DefaultExecutableBinder<>();
+            DeliverCallback deliverCallback = new MessageHandler(method, bean, reQueue, skipAckActions);
 
-            DeliverCallback deliverCallback = (channel, message) -> {
-                final RabbitConsumerState state = new RabbitConsumerState(message.getEnvelope(),
-                        message.getProperties(), message.getBody(), channel);
-
-                BoundExecutable boundExecutable = null;
-                try {
-                    boundExecutable = binder.bind(method, binderRegistry, state);
-                } catch (Throwable e) {
-                    handleException(new RabbitListenerException("An error occurred binding the message to the method",
-                            e, bean, state));
-                }
-                try {
-                    if (boundExecutable != null) {
-                        try (RabbitMessageCloseable closeable = new RabbitMessageCloseable(state, false, reQueue)
-                                .withAcknowledgmentAction(skipAckActions ? AcknowledgmentAction.NONE : AcknowledgmentAction.NACK)) {
-                            Object returnedValue = boundExecutable.invoke(bean);
-
-                            String replyTo = message.getProperties().getReplyTo();
-                            if (!isVoid && StringUtils.isNotEmpty(replyTo)) {
-                                MutableBasicProperties replyProps = new MutableBasicProperties();
-                                replyProps.setCorrelationId(message.getProperties().getCorrelationId());
-
-                                byte[] converted = null;
-                                if (returnedValue != null) {
-                                    RabbitMessageSerDes serDes = serDesRegistry
-                                            .findSerdes(method.getReturnType().asArgument())
-                                            .map(RabbitMessageSerDes.class::cast)
-                                            .orElseThrow(() -> new RabbitListenerException(String.format(
-                                                    "Could not find a serializer for the body argument of type [%s]",
-                                                    returnedValue.getClass().getName()), bean, state));
-
-                                    converted = serDes.serialize(returnedValue, replyProps);
-                                }
-
-                                channel.basicPublish("", replyTo, replyProps.toBasicProperties(), converted);
-                            }
-
-                            if (!skipAckActions) {
-                                closeable.withAcknowledgmentAction(AcknowledgmentAction.ACK);
-                            }
-                        } catch (MessageAcknowledgementException e) {
-                            throw e;
-                        } catch (RabbitListenerException e) {
-                            handleException(e);
-                        } catch (Throwable e) {
-                            handleException(new RabbitListenerException("An error occurred executing the listener",
-                                    e, bean, state));
-                        }
-                    } else {
-                        new RabbitMessageCloseable(state, false, reQueue).withAcknowledgmentAction(AcknowledgmentAction.NACK).close();
-                    }
-                } catch (MessageAcknowledgementException e) {
-                    handleException(new RabbitListenerException(e.getMessage(), e, bean, state));
-                }
-            };
-
-            final EventuallyUpListener registerConsumersAndPublishEvent = c -> {
-                for (int idx = 0; idx < numberOfConsumers; idx++) {
-                    String consumerTag = methodTag + "[" + idx + "]";
-                    LOG.debug("Registering a consumer to queue [{}] with client tag [{}]", queue, consumerTag);
-                    consumers.add(new RecoverableConsumerWrapper(queue, consumerTag, executorService,
-                            exclusive, arguments, channelPool, prefetch, deliverCallback, autoAcknowledgment));
-                }
-                startedEventPublisher.publishEvent(new RabbitConsumerStarted(bean, method.getMethodName(), queue));
-            };
+            final EventuallyUpListener registerConsumersAndPublishEvent = c -> registerConsumers(numberOfConsumers, idx -> {
+                String consumerTag = methodTag + "[" + idx + "]";
+                LOG.debug("Registering a consumer to queue [{}] with client tag [{}]", queue, consumerTag);
+                return new RecoverableConsumerWrapper(queue, consumerTag, executorService,
+                        exclusive, arguments, channelPool, prefetch, deliverCallback, autoAcknowledgment);
+            }, () -> startedEventPublisher.publishEvent(new RabbitConsumerStarted(bean, method.getMethodName(), queue)));
 
             try {
                 startingEventPublisher.publishEvent(new RabbitConsumerStarting(bean, method.getMethodName(), queue));
@@ -235,9 +179,31 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 if (e instanceof TemporarilyDownException temp) {
                     // We will try to register consumers again when it's eventually up
                     temp.getConnection().addEventuallyUpListener(registerConsumersAndPublishEvent);
+                    pendingRegistrations.add(() -> temp.getConnection().removeEventuallyUpListener(registerConsumersAndPublishEvent));
                 }
             }
         }
+    }
+
+    /**
+     * Registers the consumers of a queue, then tells they started, unless this advice is closed: a connection that
+     * comes up as this advice closes registers nothing for it.
+     *
+     * @param numberOfConsumers The number of consumers
+     * @param consumer          Creates the consumer of the given index
+     * @param started           Tells the consumers started, once they are registered
+     * @throws IOException if a consumer cannot subscribe to the queue
+     */
+    private void registerConsumers(int numberOfConsumers, ConsumerFactory consumer, Runnable started) throws IOException {
+        synchronized (registration) {
+            if (closed) {
+                return;
+            }
+            for (int idx = 0; idx < numberOfConsumers; idx++) {
+                consumers.add(consumer.create(idx));
+            }
+        }
+        started.run();
     }
 
     private ChannelPool getChannelPool(ExecutableMethod<?, ?> method) {
@@ -309,6 +275,12 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
     @PreDestroy
     @Override
     public void close() throws Exception {
+        synchronized (registration) {
+            closed = true;
+        }
+        // a connection that is still down, and outlives this advice, does not register its consumers when it is up
+        pendingRegistrations.forEach(Runnable::run);
+        pendingRegistrations.clear();
         consumers.forEach(RecoverableConsumerWrapper::cancel);
     }
 
@@ -333,6 +305,165 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          * @param message the delivered message
          */
         void handle(Channel channel, Delivery message);
+    }
+
+    /**
+     * Handles the messages delivered to the consumers of a listener method: binds the message to the arguments of the
+     * method, invokes it, publishes its result to the queue the message replies to, if any, and acknowledges the
+     * message. One handler serves every consumer of the method.
+     */
+    private final class MessageHandler implements DeliverCallback {
+
+        private final ExecutableMethod<?, ?> method;
+        private final Object bean;
+        private final boolean reQueue;
+        private final boolean skipAckActions;
+        private final boolean isVoid;
+        private final DefaultExecutableBinder<RabbitConsumerState> binder = new DefaultExecutableBinder<>();
+
+        /**
+         * @param method         The listener method
+         * @param bean           The bean the method is invoked on
+         * @param reQueue        Whether a message that is rejected is requeued
+         * @param skipAckActions Whether the message is acknowledged automatically, or by the method
+         */
+        MessageHandler(ExecutableMethod<?, ?> method, Object bean, boolean reQueue, boolean skipAckActions) {
+            this.method = method;
+            this.bean = bean;
+            this.reQueue = reQueue;
+            this.skipAckActions = skipAckActions;
+            this.isVoid = method.getReturnType().isVoid();
+        }
+
+        @Override
+        public void handle(Channel channel, Delivery message) {
+            final RabbitConsumerState state = new RabbitConsumerState(message.getEnvelope(),
+                    message.getProperties(), message.getBody(), channel);
+
+            BoundExecutable boundExecutable = bind(state);
+            try {
+                if (boundExecutable != null) {
+                    invoke(boundExecutable, channel, message, state);
+                } else {
+                    reject(state);
+                }
+            } catch (MessageAcknowledgementException e) {
+                handleException(new RabbitListenerException(e.getMessage(), e, bean, state));
+            }
+        }
+
+        /**
+         * Rejects a message that cannot be bound to the method, which closing it does.
+         *
+         * @param state The message
+         */
+        private void reject(RabbitConsumerState state) {
+            try (RabbitMessageCloseable closeable = new RabbitMessageCloseable(state, false, reQueue)) {
+                closeable.withAcknowledgmentAction(AcknowledgmentAction.NACK);
+            }
+        }
+
+        /**
+         * Binds the message to the arguments of the method.
+         *
+         * @param state The message
+         * @return The method bound to the message, or {@code null} when it cannot be bound, which is handled
+         */
+        @SuppressWarnings("java:S1181") // Any failure to bind is handled as the listener's
+        private @Nullable BoundExecutable bind(RabbitConsumerState state) {
+            try {
+                return binder.bind(method, binderRegistry, state);
+            } catch (Throwable e) {
+                handleException(new RabbitListenerException("An error occurred binding the message to the method",
+                        e, bean, state));
+                return null;
+            }
+        }
+
+        /**
+         * Invokes the method, replies with its result and acknowledges the message, unless it is acknowledged
+         * otherwise. A failure is handled as the listener's, but for one to acknowledge the message.
+         *
+         * @param boundExecutable The method bound to the message
+         * @param channel         The channel the message was delivered on
+         * @param message         The message
+         * @param state           The message, as the method is bound to it
+         */
+        @SuppressWarnings({"unchecked", "java:S1181"}) // Any failure of the listener is handled as the listener's
+        private void invoke(BoundExecutable boundExecutable, Channel channel, Delivery message, RabbitConsumerState state) {
+            try (RabbitMessageCloseable closeable = new RabbitMessageCloseable(state, false, reQueue)
+                    .withAcknowledgmentAction(skipAckActions ? AcknowledgmentAction.NONE : AcknowledgmentAction.NACK)) {
+                Object returnedValue = boundExecutable.invoke(bean);
+
+                reply(channel, message, state, returnedValue);
+
+                if (!skipAckActions) {
+                    closeable.withAcknowledgmentAction(AcknowledgmentAction.ACK);
+                }
+            } catch (MessageAcknowledgementException e) {
+                throw e;
+            } catch (RabbitListenerException e) {
+                handleException(e);
+            } catch (Throwable e) {
+                handleException(new RabbitListenerException("An error occurred executing the listener",
+                        e, bean, state));
+            }
+        }
+
+        /**
+         * Publishes the result of the method to the queue the message replies to, if the method returns one and the
+         * message replies to a queue.
+         *
+         * @param channel       The channel the message was delivered on
+         * @param message       The message
+         * @param state         The message, as the method is bound to it
+         * @param returnedValue The result of the method
+         * @throws IOException if the reply cannot be published
+         */
+        private void reply(Channel channel, Delivery message, RabbitConsumerState state, @Nullable Object returnedValue) throws IOException {
+            String replyTo = message.getProperties().getReplyTo();
+            if (isVoid || StringUtils.isEmpty(replyTo)) {
+                return;
+            }
+            MutableBasicProperties replyProps = new MutableBasicProperties();
+            replyProps.setCorrelationId(message.getProperties().getCorrelationId());
+
+            byte[] converted = returnedValue == null ? null : serialize(returnedValue, replyProps, state);
+
+            channel.basicPublish("", replyTo, replyProps.toBasicProperties(), converted);
+        }
+
+        /**
+         * Serializes the result of the method for the reply.
+         *
+         * @param returnedValue The result of the method
+         * @param replyProps    The properties of the reply
+         * @param state         The message, as the method is bound to it
+         * @return The body of the reply
+         */
+        private byte[] serialize(Object returnedValue, MutableBasicProperties replyProps, RabbitConsumerState state) {
+            RabbitMessageSerDes serDes = serDesRegistry
+                    .findSerdes(method.getReturnType().asArgument())
+                    .map(RabbitMessageSerDes.class::cast)
+                    .orElseThrow(() -> new RabbitListenerException(String.format(
+                            "Could not find a serializer for the body argument of type [%s]",
+                            returnedValue.getClass().getName()), bean, state));
+
+            return serDes.serialize(returnedValue, replyProps);
+        }
+    }
+
+    /**
+     * Creates the consumer of a queue with the given index.
+     */
+    @FunctionalInterface
+    private interface ConsumerFactory {
+        /**
+         * @param idx The index of the consumer
+         * @return The consumer
+         * @throws IOException if the consumer cannot subscribe to the queue
+         */
+        RecoverableConsumerWrapper create(int idx) throws IOException;
     }
 
     /**
