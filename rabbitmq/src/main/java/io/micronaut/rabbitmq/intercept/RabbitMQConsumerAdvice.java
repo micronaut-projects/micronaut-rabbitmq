@@ -345,10 +345,21 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 if (boundExecutable != null) {
                     invoke(boundExecutable, channel, message, state);
                 } else {
-                    new RabbitMessageCloseable(state, false, reQueue).withAcknowledgmentAction(AcknowledgmentAction.NACK).close();
+                    reject(state);
                 }
             } catch (MessageAcknowledgementException e) {
                 handleException(new RabbitListenerException(e.getMessage(), e, bean, state));
+            }
+        }
+
+        /**
+         * Rejects a message that cannot be bound to the method, which closing it does.
+         *
+         * @param state The message
+         */
+        private void reject(RabbitConsumerState state) {
+            try (RabbitMessageCloseable closeable = new RabbitMessageCloseable(state, false, reQueue)) {
+                closeable.withAcknowledgmentAction(AcknowledgmentAction.NACK);
             }
         }
 
