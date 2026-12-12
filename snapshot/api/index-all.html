@@ -985,6 +985,10 @@ operation and returns a Reactor <code>Mono</code>.</div>
 <dd>
 <div class="block">Default constructor.</div>
 </dd>
+<dt><a href="io/micronaut/rabbitmq/intercept/RabbitMQConsumerAdvice.html#reportActiveTasks()" class="member-name-link">reportActiveTasks()</a> - Method in class io.micronaut.rabbitmq.intercept.<a href="io/micronaut/rabbitmq/intercept/RabbitMQConsumerAdvice.html" title="class in io.micronaut.rabbitmq.intercept">RabbitMQConsumerAdvice</a></dt>
+<dd>
+<div class="block">Reports the deliveries still being handled by the listeners.</div>
+</dd>
 <dt><a href="io/micronaut/rabbitmq/annotation/Queue.html#reQueue()" class="member-name-link">reQueue()</a> - Element in annotation interface io.micronaut.rabbitmq.annotation.<a href="io/micronaut/rabbitmq/annotation/Queue.html" title="annotation interface in io.micronaut.rabbitmq.annotation">Queue</a></dt>
 <dd>
 <div class="block">Only applies to consumer methods that do not inject an
@@ -1112,6 +1116,11 @@ to RabbitMQ.</div>
 <dt><a href="io/micronaut/rabbitmq/intercept/MutableBasicProperties.html#setUserId(java.lang.String)" class="member-name-link">setUserId(String)</a> - Method in class io.micronaut.rabbitmq.intercept.<a href="io/micronaut/rabbitmq/intercept/MutableBasicProperties.html" title="class in io.micronaut.rabbitmq.intercept">MutableBasicProperties</a></dt>
 <dd>
 <div class="block">Sets the user id.</div>
+</dd>
+<dt><a href="io/micronaut/rabbitmq/intercept/RabbitMQConsumerAdvice.html#shutdownGracefully()" class="member-name-link">shutdownGracefully()</a> - Method in class io.micronaut.rabbitmq.intercept.<a href="io/micronaut/rabbitmq/intercept/RabbitMQConsumerAdvice.html" title="class in io.micronaut.rabbitmq.intercept">RabbitMQConsumerAdvice</a></dt>
+<dd>
+<div class="block">Cancels every consumer at once, so the broker stops delivering, and completes once all in-flight deliveries
+have been handled.</div>
 </dd>
 <dt><a href="io/micronaut/rabbitmq/connect/SingleRabbitConnectionFactoryConfig.html" class="type-name-link" title="class in io.micronaut.rabbitmq.connect">SingleRabbitConnectionFactoryConfig</a> - Class in <a href="io/micronaut/rabbitmq/connect/package-summary.html">io.micronaut.rabbitmq.connect</a></dt>
 <dd>

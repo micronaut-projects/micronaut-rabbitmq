@@ -63,6 +63,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#process(io.micronaut.inject.BeanDefinition,io.micronaut.inject.ExecutableMethod)" tabindex="0">process(BeanDefinition, ExecutableMethod)</a></li>
+<li><a href="#shutdownGracefully()" tabindex="0">shutdownGracefully()</a></li>
+<li><a href="#reportActiveTasks()" tabindex="0">reportActiveTasks()</a></li>
 <li><a href="#close()" tabindex="0">close()</a></li>
 </ol>
 </li>
@@ -79,14 +81,14 @@ loadScripts(document, 'script');</script>
 <section class="class-description" id="class-description">
 <dl class="notes">
 <dt>All Implemented Interfaces:</dt>
-<dd><code>io.micronaut.context.processor.ExecutableMethodProcessor&lt;<a href="../annotation/Queue.html" title="annotation interface in io.micronaut.rabbitmq.annotation">Queue</a>&gt;, <a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/AutoCloseable.html" title="class or interface in java.lang" class="external-link">AutoCloseable</a></code></dd>
+<dd><code>io.micronaut.context.processor.ExecutableMethodProcessor&lt;<a href="../annotation/Queue.html" title="annotation interface in io.micronaut.rabbitmq.annotation">Queue</a>&gt;, io.micronaut.runtime.graceful.GracefulShutdownCapable, <a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/AutoCloseable.html" title="class or interface in java.lang" class="external-link">AutoCloseable</a></code></dd>
 </dl>
 <hr>
 <div class="horizontal-scroll">
 <div class="type-signature"><span class="annotations">@Singleton
 </span><span class="modifiers">public class </span><span class="element-name type-name-label">RabbitMQConsumerAdvice</span>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>
-implements io.micronaut.context.processor.ExecutableMethodProcessor&lt;<a href="../annotation/Queue.html" title="annotation interface in io.micronaut.rabbitmq.annotation">Queue</a>&gt;, <a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/AutoCloseable.html" title="class or interface in java.lang" class="external-link">AutoCloseable</a></span></div>
+implements io.micronaut.context.processor.ExecutableMethodProcessor&lt;<a href="../annotation/Queue.html" title="annotation interface in io.micronaut.rabbitmq.annotation">Queue</a>&gt;, <a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/AutoCloseable.html" title="class or interface in java.lang" class="external-link">AutoCloseable</a>, io.micronaut.runtime.graceful.GracefulShutdownCapable</span></div>
 <div class="block">An <code>ExecutableMethodProcessor</code> that will process all beans annotated
 with <a href="../annotation/RabbitListener.html" title="annotation interface in io.micronaut.rabbitmq.annotation"><code>RabbitListener</code></a> and create and subscribe the relevant methods
 as consumers to RabbitMQ queues.</div>
@@ -140,6 +142,17 @@ as consumers to RabbitMQ queues.</div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#process(io.micronaut.inject.BeanDefinition,io.micronaut.inject.ExecutableMethod)" class="member-name-link">process</a><wbr>(io.micronaut.inject.BeanDefinition&lt;B&gt;&nbsp;beanDefinition,
  io.micronaut.inject.ExecutableMethod&lt;B,<wbr>?&gt;&nbsp;method)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/OptionalLong.html" title="class or interface in java.util" class="external-link">OptionalLong</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#reportActiveTasks()" class="member-name-link">reportActiveTasks</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Reports the deliveries still being handled by the listeners.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/concurrent/CompletionStage.html" title="class or interface in java.util.concurrent" class="external-link">CompletionStage</a><wbr>&lt;?&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#shutdownGracefully()" class="member-name-link">shutdownGracefully</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Cancels every consumer at once, so the broker stops delivering, and completes once all in-flight deliveries
+have been handled.</div>
+</div>
 </div>
 </div>
 </div>
@@ -203,6 +216,41 @@ as consumers to RabbitMQ queues.</div>
 <dl class="notes">
 <dt>Specified by:</dt>
 <dd><code>process</code>&nbsp;in interface&nbsp;<code>io.micronaut.context.processor.ExecutableMethodProcessor&lt;<a href="../annotation/Queue.html" title="annotation interface in io.micronaut.rabbitmq.annotation">Queue</a>&gt;</code></dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="shutdownGracefully()">
+<h3>shutdownGracefully</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/concurrent/CompletionStage.html" title="class or interface in java.util.concurrent" class="external-link">CompletionStage</a>&lt;?&gt;</span>&nbsp;<span class="element-name">shutdownGracefully</span>()</div>
+<div class="block">Cancels every consumer at once, so the broker stops delivering, and completes once all in-flight deliveries
+have been handled. Channels are returned to their pool by <a href="#close()"><code>close()</code></a>.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code>shutdownGracefully</code>&nbsp;in interface&nbsp;<code>io.micronaut.runtime.graceful.GracefulShutdownCapable</code></dd>
+<dt>Returns:</dt>
+<dd>A future that completes when no delivery is being handled any more</dd>
+<dt>Since:</dt>
+<dd>5.1.1</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="reportActiveTasks()">
+<h3>reportActiveTasks</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/OptionalLong.html" title="class or interface in java.util" class="external-link">OptionalLong</a></span>&nbsp;<span class="element-name">reportActiveTasks</span>()</div>
+<div class="block">Reports the deliveries still being handled by the listeners.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code>reportActiveTasks</code>&nbsp;in interface&nbsp;<code>io.micronaut.runtime.graceful.GracefulShutdownCapable</code></dd>
+<dt>Returns:</dt>
+<dd>The number of deliveries currently being handled</dd>
+<dt>Since:</dt>
+<dd>5.1.1</dd>
 </dl>
 </div>
 </section>

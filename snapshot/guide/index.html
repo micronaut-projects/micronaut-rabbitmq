@@ -4599,6 +4599,12 @@ As with any other case of concurrent execution, operations on data in the instan
 </table>
 </div>
 </div>
+<div class="sect2">
+<h3 id="_shutdown">Shutdown</h3>
+<div class="paragraph">
+<p>When the application context stops, all consumers are cancelled at once as soon as the <code>ShutdownEvent</code> is published, before any bean is destroyed. The shutdown then waits for the messages that are being handled, so listeners finish while the beans they use are still available. If graceful shutdown is enabled (<code>micronaut.lifecycle.graceful-shutdown.enabled</code>), this happens within its grace period and <code>RabbitMQConsumerAdvice</code> reports the messages still being handled as active tasks.</p>
+</div>
+</div>
 
 <h2 id="consumerEvents"><a class="anchor" href="#consumerEvents"></a>7.4 Consumer Events</h2>
 
