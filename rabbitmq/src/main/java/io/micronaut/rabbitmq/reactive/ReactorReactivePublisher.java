@@ -94,11 +94,10 @@ public class ReactorReactivePublisher implements ReactivePublisher {
                 .flatMap(channel -> publishRpcInternal(channel, publishState))
                 .flux();
 
-        config.getRpc()
+        return config.getRpc()
                 .getTimeout()
-                .ifPresent(flowable::timeout);
-
-        return flowable;
+                .map(flowable::timeout)
+                .orElse(flowable);
     }
 
     /**
