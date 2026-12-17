@@ -2,10 +2,6 @@ plugins {
     id "io.micronaut.build.internal.parent"
 }
 
-repositories {
-    mavenCentral()
-}
-
 def prepareGuideHotfix = tasks.register('prepareGuideHotfix') {
     doLast {
         new File(buildDir, 'doc-resources').mkdirs()
