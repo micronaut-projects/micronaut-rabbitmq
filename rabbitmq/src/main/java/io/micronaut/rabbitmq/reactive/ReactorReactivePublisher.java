@@ -110,6 +110,8 @@ public class ReactorReactivePublisher implements ReactivePublisher {
         return Mono.create(emitter -> {
             try {
                 Channel channel = channelPool.getChannel();
+                // runs only if the subscriber cancelled before success, e.g. on an RPC timeout during acquisition
+                emitter.onCancel(() -> returnChannel(channel));
                 emitter.success(channel);
             } catch (IOException e) {
                 emitter.error(new RabbitClientException("Failed to retrieve a channel from the pool", e));
