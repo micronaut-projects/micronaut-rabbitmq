@@ -42,7 +42,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.InetAddress;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -52,7 +51,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 import static java.util.function.Predicate.not;
-import static java.util.Collections.synchronizedList;
 
 /**
  * Default implementation of a {@link TemporarilyDownConnection}.
@@ -67,11 +65,7 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
     private final Function<Throwable, RuntimeException> sneaky = x -> new TemporarilyDownRuntimeException(this, x);
     private final Function<Throwable, IOException> io = x -> new TemporarilyDownIOException(this, x);
     private final AtomicBoolean initialized = new AtomicBoolean();
-    private final List<EventuallyUpListener> eventuallyUpListeners = synchronizedList(new ArrayList<>());
-    /**
-     * Whether the listeners were notified that the connection is up, guarded by {@link #eventuallyUpListeners}.
-     */
-    private boolean notified;
+    private final EventuallyUpListeners eventuallyUpListeners = new EventuallyUpListeners();
 
     TemporarilyDownAutorecoveringConnection(RabbitConnectionFactoryConfig factory, ExecutorService executor) {
         super(
@@ -332,26 +326,14 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
         return checkInitialized(x -> null); // Ignore any errors
     }
 
-    /**
-     * Adds a listener notified once the connection is up, or notifies it at once if the listeners were notified
-     * already: a listener added as the connection comes up, after the attempt that found it down, is not missed.
-     *
-     * @param listener The listener
-     */
     @Override
     public void addEventuallyUpListener(EventuallyUpListener listener) {
-        synchronized (eventuallyUpListeners) {
-            if (!notified) {
-                eventuallyUpListeners.add(listener);
-                return;
-            }
-        }
-        notify(listener);
+        eventuallyUpListeners.add(this, listener);
     }
 
     @Override
     public void removeEventuallyUpListener(EventuallyUpListener listener) {
-        this.eventuallyUpListeners.remove(listener);
+        eventuallyUpListeners.remove(listener);
     }
 
     private <E extends Throwable> boolean checkInitialized(Function<Throwable, E> mapper) throws E {
@@ -388,23 +370,6 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
     }
 
     private void notifyInitialized() {
-        // notified once: the connection is initialized once, and what the listeners hold is released
-        List<EventuallyUpListener> listeners;
-        synchronized (eventuallyUpListeners) {
-            listeners = new ArrayList<>(eventuallyUpListeners);
-            eventuallyUpListeners.clear();
-            notified = true;
-        }
-        for (EventuallyUpListener listener : listeners) {
-            notify(listener);
-        }
-    }
-
-    private void notify(EventuallyUpListener listener) {
-        try {
-            listener.onConnectionInitialized(this);
-        } catch (Exception e) {
-            LOG.error("Callback threw an exception", e);
-        }
+        eventuallyUpListeners.connectionInitialized(this);
     }
 }
