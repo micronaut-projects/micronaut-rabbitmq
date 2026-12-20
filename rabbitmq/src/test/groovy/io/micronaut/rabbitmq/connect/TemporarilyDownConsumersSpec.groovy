@@ -251,6 +251,15 @@ class TemporarilyDownConsumersSpec extends Specification {
         }
         wasNotified
         !removedWasNotified
+
+        when: "a listener is added once the connection is up, as one added after the attempt that found it down"
+        boolean lateWasNotified = false
+        connection.addEventuallyUpListener { lateWasNotified = true }
+
+        then: "it is notified at once"
+        lateWasNotified
+
+        and:
         connection.address != null
         connection.port == port
         connection.channelMax == 2047

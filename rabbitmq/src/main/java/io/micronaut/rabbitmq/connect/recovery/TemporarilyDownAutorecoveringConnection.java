@@ -68,6 +68,10 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
     private final Function<Throwable, IOException> io = x -> new TemporarilyDownIOException(this, x);
     private final AtomicBoolean initialized = new AtomicBoolean();
     private final List<EventuallyUpListener> eventuallyUpListeners = synchronizedList(new ArrayList<>());
+    /**
+     * Whether the listeners were notified that the connection is up, guarded by {@link #eventuallyUpListeners}.
+     */
+    private boolean notified;
 
     TemporarilyDownAutorecoveringConnection(RabbitConnectionFactoryConfig factory, ExecutorService executor) {
         super(
@@ -328,9 +332,21 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
         return checkInitialized(x -> null); // Ignore any errors
     }
 
+    /**
+     * Adds a listener notified once the connection is up, or notifies it at once if the listeners were notified
+     * already: a listener added as the connection comes up, after the attempt that found it down, is not missed.
+     *
+     * @param listener The listener
+     */
     @Override
     public void addEventuallyUpListener(EventuallyUpListener listener) {
-        this.eventuallyUpListeners.add(listener);
+        synchronized (eventuallyUpListeners) {
+            if (!notified) {
+                eventuallyUpListeners.add(listener);
+                return;
+            }
+        }
+        notify(listener);
     }
 
     @Override
@@ -377,13 +393,18 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
         synchronized (eventuallyUpListeners) {
             listeners = new ArrayList<>(eventuallyUpListeners);
             eventuallyUpListeners.clear();
+            notified = true;
         }
         for (EventuallyUpListener listener : listeners) {
-            try {
-                listener.onConnectionInitialized(this);
-            } catch (Exception e) {
-                LOG.error("Callback threw an exception", e);
-            }
+            notify(listener);
+        }
+    }
+
+    private void notify(EventuallyUpListener listener) {
+        try {
+            listener.onConnectionInitialized(this);
+        } catch (Exception e) {
+            LOG.error("Callback threw an exception", e);
         }
     }
 }
