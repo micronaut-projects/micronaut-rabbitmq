@@ -66,7 +66,9 @@ import java.util.stream.Stream;
  *     retires a classloader, recreates the serializer registry, the binder registry and the
  *     {@link RabbitMQIntroductionAdvice}, whose publisher state is cached by method. The beans that received them,
  *     the {@link RabbitClient} beans and the consumer advice among them, are destroyed with them, as the dependency
- *     graph records, and the consumers are restarted.</li>
+ *     graph records, and the consumers are restarted. The serializers, binders and clients whose definition a change
+ *     applied in place touches, such as those a changed factory method produces, are recreated first, so that the
+ *     registries hold new instances of them rather than ones built with the state of the old code.</li>
  *     <li>A class change applied in place that touches none of these recreates nothing.</li>
  * </ul>
  *
@@ -150,14 +152,15 @@ final class DevelopmentRabbitMQReloader {
             return;
         }
         List<String> listeners = new ArrayList<>();
+        List<BeanDefinition<?>> registered = new ArrayList<>();
         boolean classesTouchRegistries = collectChangedClasses(change, listeners);
-        boolean definitionsTouchRegistries = collectChangedDefinitions(change, listeners);
+        boolean definitionsTouchRegistries = collectChangedDefinitions(change, listeners, registered);
         boolean registries = classesTouchRegistries || definitionsTouchRegistries;
         // a change that touches none of these needs nothing: a module that recreated a bean the consumer advice
         // received, such as a JSON mapper, destroyed the advice with it, and the context created it again and
         // restarted it
         if (registries || !listeners.isEmpty()) {
-            restartConsumers(registries, listeners, registries ? "a serializer, a binder or a RabbitMQ client changed" : listeners + " changed");
+            restartConsumers(registered, registries, listeners, registries ? "a serializer, a binder or a RabbitMQ client changed" : listeners + " changed");
         }
     }
 
@@ -189,16 +192,22 @@ final class DevelopmentRabbitMQReloader {
      *
      * @param change The change
      * @param listeners The listener classes, added to
+     * @param registered The definitions of the serializers, binders and clients the change touches, added to: their
+     * beans keep the state they were constructed with, such as what the factory method that produced one gave it, so
+     * they are recreated before the registries that hold them
      * @return Whether a definition the change touches is one the registries are built from, or a RabbitMQ client
      */
-    private boolean collectChangedDefinitions(ClassChangeEvent change, List<String> listeners) {
+    private boolean collectChangedDefinitions(ClassChangeEvent change, List<String> listeners, List<BeanDefinition<?>> registered) {
         boolean registries = false;
         for (BeanDefinition<?> definition : changedDefinitions(change)) {
             String beanType = definition.getBeanType().getName();
             if (declares(definition, LISTENER_STEREOTYPES) && !listeners.contains(beanType)) {
                 listeners.add(beanType);
             }
-            if (isRegisteredBean(definition) || declares(definition, CLIENTS)) {
+            if (isRegisteredBean(definition)) {
+                registered.add(definition);
+                registries = true;
+            } else if (declares(definition, CLIENTS)) {
                 registries = true;
             }
         }
@@ -337,15 +346,34 @@ final class DevelopmentRabbitMQReloader {
      * @param reason Why, for the log
      */
     private void restartConsumers(boolean registries, List<String> listeners, String reason) {
+        restartConsumers(List.of(), registries, listeners, reason);
+    }
+
+    /**
+     * Recreates what changed and the consumer advice, as {@link #restartConsumers(boolean, List, String)} does, after
+     * the beans of the given serializer, binder and client definitions, so that the registries are built again from
+     * new instances of them.
+     *
+     * @param registered The definitions of the serializers, binders and clients that changed, whose beans are recreated
+     * @param registries Whether to recreate the serializer and binder registries and the client advice, and the
+     * beans that received them
+     * @param listeners The listener classes that changed, whose beans are recreated
+     * @param reason Why, for the log
+     */
+    private void restartConsumers(List<BeanDefinition<?>> registered, boolean registries, List<String> listeners, String reason) {
         if (!(beanContext instanceof WatchableBeanContext context)) {
             return;
         }
         // taken first: recreating one destroys the beans that received it, as the graph records them. The listener
         // beans go first, as the advice starts its consumers again as soon as it is recreated, on the listener beans
-        // it finds then; it goes last, recreated already, and so skipped, when a registry it received was
+        // it finds then; it goes last, recreated already, and so skipped, when a registry it received was. The
+        // serializers and binders that changed go before the registries that hold them
         List<Object> beans = new ArrayList<>();
         if (!listeners.isEmpty()) {
             addListenerBeans(beans, listeners);
+        }
+        if (!registered.isEmpty()) {
+            addRegisteredBeans(beans, registered);
         }
         if (registries) {
             addRegistryBeans(beans);
@@ -374,6 +402,20 @@ final class DevelopmentRabbitMQReloader {
         Set<String> names = new HashSet<>(listeners);
         for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(LISTENERS)) {
             if (names.contains(registration.getBeanDefinition().getBeanType().getName())) {
+                add(beans, registration.bean());
+            }
+        }
+    }
+
+    /**
+     * Takes the beans of the serializer, binder and client definitions that changed.
+     *
+     * @param beans The beans to recreate, added to
+     * @param registered The definitions that changed
+     */
+    private void addRegisteredBeans(List<Object> beans, List<BeanDefinition<?>> registered) {
+        for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(REGISTERED)) {
+            if (registered.contains(registration.getBeanDefinition())) {
                 add(beans, registration.bean());
             }
         }

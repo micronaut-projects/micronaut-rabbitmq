@@ -44,6 +44,7 @@ import io.micronaut.rabbitmq.bind.RabbitBinderRegistry;
 import io.micronaut.rabbitmq.bind.RabbitConsumerState;
 import io.micronaut.rabbitmq.bind.RabbitMessageCloseable;
 import io.micronaut.rabbitmq.connect.ChannelPool;
+import io.micronaut.rabbitmq.connect.recovery.TemporarilyDownConnection;
 import io.micronaut.rabbitmq.connect.recovery.TemporarilyDownConnection.EventuallyUpListener;
 import io.micronaut.rabbitmq.connect.recovery.TemporarilyDownException;
 import io.micronaut.rabbitmq.event.RabbitConsumerStarted;
@@ -166,7 +167,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
             Map<String, Object> arguments = retrieveArguments(method);
             Object bean = getExecutableMethodBean(beanDefinition, method);
 
-            DeliverCallback deliverCallback = new MessageHandler(method, bean, reQueue, skipAckActions);
+            DeliverCallback deliverCallback = new MessageHandler(method, bean, reQueue, skipAckActions, autoAcknowledgment);
 
             final EventuallyUpListener registerConsumersAndPublishEvent = c -> registerConsumers(numberOfConsumers, idx -> {
                 String consumerTag = methodTag + "[" + idx + "]";
@@ -183,10 +184,28 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 // Check if the connection is just temporarily down
                 if (e instanceof TemporarilyDownException temp) {
                     // We will try to register consumers again when it's eventually up
-                    temp.getConnection().addEventuallyUpListener(registerConsumersAndPublishEvent);
-                    pendingRegistrations.add(() -> temp.getConnection().removeEventuallyUpListener(registerConsumersAndPublishEvent));
+                    registerWhenUp(temp.getConnection(), registerConsumersAndPublishEvent);
                 }
             }
+        }
+    }
+
+    /**
+     * Registers the consumers of a queue once the connection is eventually up, unless this advice is closed. The
+     * listener is installed, and the action that removes it recorded, under the lock {@link #close()} takes to close
+     * this advice, so that a close removes every listener installed: a connection that stays down never keeps a
+     * closed advice.
+     *
+     * @param connection The connection that is still down
+     * @param listener   Registers the consumers, once it is up
+     */
+    private void registerWhenUp(TemporarilyDownConnection connection, EventuallyUpListener listener) {
+        synchronized (registration) {
+            if (closed) {
+                return;
+            }
+            connection.addEventuallyUpListener(listener);
+            pendingRegistrations.add(() -> connection.removeEventuallyUpListener(listener));
         }
     }
 
@@ -364,6 +383,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
         private final Object bean;
         private final boolean reQueue;
         private final boolean skipAckActions;
+        private final boolean brokerAutoAck;
         private final boolean isVoid;
         private final DefaultExecutableBinder<RabbitConsumerState> binder = new DefaultExecutableBinder<>();
 
@@ -372,12 +392,15 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          * @param bean           The bean the method is invoked on
          * @param reQueue        Whether a message that is rejected is requeued
          * @param skipAckActions Whether the message is acknowledged automatically, or by the method
+         * @param brokerAutoAck  Whether the broker acknowledges the message as it delivers it, so that it is never
+         *                       acknowledged nor rejected here
          */
-        MessageHandler(ExecutableMethod<?, ?> method, Object bean, boolean reQueue, boolean skipAckActions) {
+        MessageHandler(ExecutableMethod<?, ?> method, Object bean, boolean reQueue, boolean skipAckActions, boolean brokerAutoAck) {
             this.method = method;
             this.bean = bean;
             this.reQueue = reQueue;
             this.skipAckActions = skipAckActions;
+            this.brokerAutoAck = brokerAutoAck;
             this.isVoid = method.getReturnType().isVoid();
         }
 
@@ -390,7 +413,8 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
             try {
                 if (boundExecutable != null) {
                     invoke(boundExecutable, channel, message, state);
-                } else {
+                } else if (!brokerAutoAck) {
+                    // a message the broker acknowledged as it delivered it is settled: rejecting it would close the channel
                     reject(state);
                 }
             } catch (MessageAcknowledgementException e) {

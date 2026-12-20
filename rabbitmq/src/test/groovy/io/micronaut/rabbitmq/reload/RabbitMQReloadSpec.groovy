@@ -272,19 +272,37 @@ class RabbitMQReloadSpec extends AbstractRabbitMQTest {
         waitFor { assert consumers() == 1 }
     }
 
-    void "in development mode an in-place change of a factory that produces a serializer recreates the registries"() {
+    void "in development mode an in-place change of a factory that produces a serializer recreates the serializer and the registries"() {
         given:
         devContext(true)
         RabbitMessageSerDesRegistry serDes = applicationContext.getBean(RabbitMessageSerDesRegistry)
         RabbitMQConsumerAdvice advice = applicationContext.getBean(RabbitMQConsumerAdvice)
+        FactorySerDes produced = applicationContext.getBean(FactorySerDes)
+        String before = serializedCurrency()
 
-        when:
+        expect: 'the serializer carries the state the factory method gave it'
+        before == "EUR ${produced.generation}"
+
+        when: 'the factory is redefined in place, as when its method is edited'
         applicationContext.publishEvent(classChange([] as Set, [new ClassChange(SerDesFactory.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RELOAD))
+        FactorySerDes recreated = applicationContext.getBean(FactorySerDes)
 
-        then:
+        then: 'the factory method produced the serializer again, and the new registry publishes the bytes it serializes'
+        !recreated.is(produced)
+        recreated.generation > produced.generation
+        serializedCurrency() == "EUR ${recreated.generation}"
         !applicationContext.getBean(RabbitMessageSerDesRegistry).is(serDes)
         !applicationContext.getBean(RabbitMQConsumerAdvice).is(advice)
         waitFor { assert consumers() == 1 }
+    }
+
+    /**
+     * The bytes the serializer registry publishes for a currency.
+     */
+    private String serializedCurrency() {
+        RabbitMessageSerDes<Currency> serDes = applicationContext.getBean(RabbitMessageSerDesRegistry)
+                .findSerdes(Argument.of(Currency)).get() as RabbitMessageSerDes<Currency>
+        return new String(serDes.serialize(Currency.getInstance('EUR'), new MutableBasicProperties()))
     }
 
     void "in development mode an in-place change of a class with a listener annotation on a package-private method restarts the consumers"() {
@@ -432,13 +450,22 @@ class RabbitMQReloadSpec extends AbstractRabbitMQTest {
     @Factory
     @Requires(property = 'spec.name', value = 'RabbitMQReloadSpec')
     static class SerDesFactory {
+        static final AtomicInteger generations = new AtomicInteger()
+
         @Singleton
         FactorySerDes serDes() {
-            return new FactorySerDes()
+            // stands for what an edit of the method would change: the state the serializer is constructed with
+            return new FactorySerDes(generations.incrementAndGet())
         }
     }
 
     static class FactorySerDes implements RabbitMessageSerDes<Currency> {
+        final int generation
+
+        FactorySerDes(int generation) {
+            this.generation = generation
+        }
+
         @Override
         Currency deserialize(RabbitConsumerState state, Argument<Currency> type) {
             return Currency.getInstance(new String(state.body))
@@ -446,7 +473,7 @@ class RabbitMQReloadSpec extends AbstractRabbitMQTest {
 
         @Override
         byte[] serialize(Currency data, MutableBasicProperties properties) {
-            return data?.currencyCode?.bytes
+            return data == null ? null : "${data.currencyCode} ${generation}".toString().bytes
         }
 
         @Override

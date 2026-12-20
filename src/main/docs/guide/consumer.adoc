@@ -1,3 +1,15 @@
 The example in the quick start presented a trivial definition of a class that listens for messages using the ann:configuration.rabbitmq.annotation.RabbitListener[] annotation.
 
 The implementation that powers `@RabbitListener` (defined by the api:configuration.rabbitmq.intercept.RabbitMQConsumerAdvice[] class) is, however, very flexible and offers a range of options for defining RabbitMQ consumers.
+
+== Development Mode
+
+In development mode the consumers follow changes to the code without a restart of the application:
+
+* A change applied in place to a listener class, or a listener definition that is added or removed, restarts *all* the consumers, not only those of the changed listener: the changed listener beans are created again, then the consumer advice, which cancels every consumer it started and starts them again on top of the new beans. Queues served by unchanged listeners therefore have their consumers cancelled and registered again too, and a message is delivered to the new consumers once they are registered.
+* A change applied in place to a serializer, an argument binder, a `@RabbitClient`, or a factory that produces one, creates the changed beans again, then the serializer and binder registries and the clients, and restarts the consumers.
+
+A change that restarts the application starts the consumers of the new application context, and the stopped context cancels its own. Across such a restart the connection and its channel pool are kept, so that the consumers of the new context register on the same connection, unless:
+
+* the configuration under `rabbitmq` or `micronaut.executors` changed, in which case the connection is closed and the new context opens one from the changed configuration, or
+* the RabbitMQ metrics are collected, in which case each context opens its own connection, as a connection records its metrics into the meter registry of the context that created it.

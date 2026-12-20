@@ -19,11 +19,13 @@ import com.rabbitmq.client.Channel;
 import io.micronaut.context.event.BeanCreatedEvent;
 import io.micronaut.context.event.BeanCreatedEventListener;
 import io.micronaut.context.exceptions.BeanInstantiationException;
+import io.micronaut.rabbitmq.connect.recovery.TemporarilyDownConnection;
 import io.micronaut.rabbitmq.connect.recovery.TemporarilyDownException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.Optional;
 
 /**
  * A base class to extend from to do initialization work with
@@ -65,7 +67,7 @@ public abstract class ChannelInitializer implements BeanCreatedEventListener<Cha
             // Check if the connection is just temporarily down
             if (e instanceof TemporarilyDownException temp) {
                 // We will try to initialize the channel again when it's eventually up
-                temp.getConnection().addEventuallyUpListener(c -> {
+                initializeWhenUp(event, temp.getConnection(), c -> {
                     Channel ch = pool.getChannel();
                     try {
                         initializer.initialize(ch, pool.getName());
@@ -85,5 +87,24 @@ public abstract class ChannelInitializer implements BeanCreatedEventListener<Cha
             }
         }
         return pool;
+    }
+
+    /**
+     * Initializes the pool once its connection is eventually up. The listener is kept by the context's
+     * {@link ChannelPoolInitializers}, which removes it as the context closes, so that a connection that outlives the
+     * context does not run the initializer of a closed one.
+     *
+     * @param event      The creation of the pool
+     * @param connection The connection that is still down
+     * @param listener   Initializes the pool
+     */
+    private static void initializeWhenUp(BeanCreatedEvent<ChannelPool> event, TemporarilyDownConnection connection,
+                                         TemporarilyDownConnection.EventuallyUpListener listener) {
+        Optional<ChannelPoolInitializers> initializers = event.getSource().findBean(ChannelPoolInitializers.class);
+        if (initializers.isPresent()) {
+            initializers.get().initializeWhenUp(connection, listener);
+        } else {
+            connection.addEventuallyUpListener(listener);
+        }
     }
 }
