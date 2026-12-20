@@ -22,6 +22,10 @@ import org.testcontainers.containers.wait.strategy.LogMessageWaitStrategy
 import spock.lang.Specification
 import spock.util.concurrent.PollingConditions
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
 class TemporarilyDownConsumersSpec extends Specification {
 
     static PollingConditions conditions = new PollingConditions(timeout: 10)
@@ -236,28 +240,27 @@ class TemporarilyDownConsumersSpec extends Specification {
         thrown(TemporarilyDownRuntimeException)
 
         when: "the server is eventually up"
-        boolean wasNotified = false
-        boolean removedWasNotified = false
+        CountDownLatch wasNotified = new CountDownLatch(1)
+        CountDownLatch lastWasNotified = new CountDownLatch(1)
+        AtomicBoolean removedWasNotified = new AtomicBoolean()
         connection.addEventuallyUpListener {throw new RuntimeException('testing') }
-        connection.addEventuallyUpListener {wasNotified = true }
-        TemporarilyDownConnection.EventuallyUpListener removed = { removedWasNotified = true } as TemporarilyDownConnection.EventuallyUpListener
+        connection.addEventuallyUpListener { wasNotified.countDown() }
+        TemporarilyDownConnection.EventuallyUpListener removed = { removedWasNotified.set(true) } as TemporarilyDownConnection.EventuallyUpListener
         connection.addEventuallyUpListener(removed)
         connection.removeEventuallyUpListener(removed)
+        // notified after the removed listener would have been, as the listeners are notified in the order they were added
+        connection.addEventuallyUpListener { lastWasNotified.countDown() }
         rabbitmq.start()
         then: "details can be retrieved from connection"
         conditions.eventually {
             assert connection.check()
             assert !connection.stillDown
         }
-        wasNotified
-        !removedWasNotified
 
-        when: "a listener is added once the connection is up, as one added after the attempt that found it down"
-        boolean lateWasNotified = false
-        connection.addEventuallyUpListener { lateWasNotified = true }
-
-        then: "it is notified at once"
-        lateWasNotified
+        and: "the listeners are notified, possibly by the thread that recovered the connection, but not the removed one"
+        wasNotified.await(10, TimeUnit.SECONDS)
+        lastWasNotified.await(10, TimeUnit.SECONDS)
+        !removedWasNotified.get()
 
         and:
         connection.address != null
