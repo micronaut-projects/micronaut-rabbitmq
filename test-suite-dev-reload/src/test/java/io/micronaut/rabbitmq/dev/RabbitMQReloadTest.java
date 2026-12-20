@@ -24,6 +24,8 @@ import io.micronaut.context.reload.ClassChangeEvent;
 import io.micronaut.context.reload.ReloadStrategy;
 import io.micronaut.dev.tck.ReloadHarness;
 import io.micronaut.dev.tck.ReloadTck;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micronaut.rabbitmq.connect.ChannelPool;
 import io.micronaut.rabbitmq.testcontainers.RabbitMQ;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,7 @@ import java.util.function.BooleanSupplier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,6 +56,36 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RabbitMQReloadTest {
 
     private static final String QUEUE = "dev-reload-queue";
+
+    /**
+     * Whether the RabbitMQ metrics are collected.
+     */
+    private static final String RABBITMQ_METRICS = "micronaut.metrics.binders.rabbitmq.enabled";
+
+    /**
+     * Whether any metrics are collected: the tests of retention turn them off, as development mode does not retain the
+     * connection while the RabbitMQ metrics are collected.
+     */
+    private static final String METRICS_ENABLED = "micronaut.metrics.enabled";
+
+    /**
+     * A registry that keeps what it records, which the composite registry of the context records into.
+     */
+    private static final String REGISTRY = """
+        package example;
+
+        import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+        import io.micronaut.context.annotation.Factory;
+        import jakarta.inject.Singleton;
+
+        @Factory
+        public class Registry {
+            @Singleton
+            SimpleMeterRegistry registry() {
+                return new SimpleMeterRegistry();
+            }
+        }
+        """;
 
     private static final String LISTENER = """
         package example;
@@ -93,6 +126,7 @@ class RabbitMQReloadTest {
              ReloadHarness harness = ReloadHarness.inDirectory(project)) {
             channel.queueDeclare(QUEUE, false, false, false, Map.of());
             properties.forEach(harness::property);
+            harness.property(METRICS_ENABLED, "false");
             harness.source("example.Listener", LISTENER.formatted(QUEUE, "first"));
             harness.start();
             assertReloaderPresent(harness.context());
@@ -160,6 +194,7 @@ class RabbitMQReloadTest {
              ReloadHarness harness = ReloadHarness.inDirectory(project)) {
             channel.queueDeclare(QUEUE, false, false, false, Map.of());
             properties.forEach(harness::property);
+            harness.property(METRICS_ENABLED, "false");
             harness.source("example.Listener", LISTENER.formatted(QUEUE, "first"));
             harness.start();
             awaitTrue("the first generation consumes the queue", () -> consumers(channel) == 1);
@@ -169,6 +204,7 @@ class RabbitMQReloadTest {
             // the connection configuration changes, together with a class, so the application restarts
             StringBuilder changed = new StringBuilder();
             properties.forEach((key, value) -> changed.append(key).append('=').append(value).append('\n'));
+            changed.append(METRICS_ENABLED).append("=false\n");
             changed.append("rabbitmq.requested-heartbeat=17\n");
             harness.resource("application.properties", changed.toString());
             harness.source("example.Listener", LISTENER.formatted(QUEUE, "second"));
@@ -188,6 +224,59 @@ class RabbitMQReloadTest {
             awaitTrue("the second generation receives on its connection", () -> received(harness.context()).equals(List.of("second two")));
             ReloadTck.assertRetiredGenerationsCollected(harness);
         }
+    }
+
+    @Test
+    void enablingTheRabbitMQMetricsOnARestartReleasesTheRetainedConnection() throws Exception {
+        Map<String, String> properties = RabbitMQ.getProperties();
+        ConnectionFactory factory = new ConnectionFactory();
+        factory.setUri(properties.get("rabbitmq.uri"));
+        factory.setUsername(properties.get("rabbitmq.username"));
+        factory.setPassword(properties.get("rabbitmq.password"));
+        try (Connection connection = factory.newConnection();
+             Channel channel = connection.createChannel();
+             ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            channel.queueDeclare(QUEUE, false, false, false, Map.of());
+            properties.forEach(harness::property);
+            harness.property(RABBITMQ_METRICS, "false");
+            harness.source("example.Registry", REGISTRY);
+            harness.source("example.Listener", LISTENER.formatted(QUEUE, "first"));
+            harness.start();
+            awaitTrue("the first generation consumes the queue", () -> consumers(channel) == 1);
+            Connection first = harness.context().getBean(Connection.class);
+            assertNull(registry(harness.context()).find("rabbitmq.consumed").counter(), "the first generation collects no RabbitMQ metrics");
+
+            // the RabbitMQ metrics are enabled, together with a class change, so the application restarts: the
+            // retention policies are those of the first generation, which collects none, so the change under
+            // micronaut.metrics is what releases the connection, created without a metrics collector
+            StringBuilder changed = new StringBuilder();
+            properties.forEach((key, value) -> changed.append(key).append('=').append(value).append('\n'));
+            changed.append(RABBITMQ_METRICS).append("=true\n");
+            harness.resource("application.properties", changed.toString());
+            harness.source("example.Listener", LISTENER.formatted(QUEUE, "second"));
+            harness.reload();
+            assertEquals(2, harness.generation());
+
+            Connection second = harness.context().getBean(Connection.class);
+            assertNotSame(first, second);
+            assertFalse(first.isOpen(), "the released connection is closed");
+            first = null;
+            second = null;
+
+            awaitTrue("the queue has the one consumer of the second generation", () -> consumers(channel) == 1);
+            publish(channel, "two");
+            awaitTrue("the second generation receives on its connection", () -> received(harness.context()).equals(List.of("second two")));
+            awaitTrue("the delivery is counted in the registry of the second generation", () -> consumed(harness.context()) >= 1);
+        }
+    }
+
+    private static SimpleMeterRegistry registry(ApplicationContext context) {
+        return context.getBean(SimpleMeterRegistry.class);
+    }
+
+    private static double consumed(ApplicationContext context) {
+        Counter counter = registry(context).find("rabbitmq.consumed").counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private static long millisSince(long start) {

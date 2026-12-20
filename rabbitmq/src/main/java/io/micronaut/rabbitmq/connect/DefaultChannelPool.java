@@ -42,7 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * @author James Kleeh
  * @since 1.1.0
  */
-@Retain(invalidatedBy = {SingleRabbitConnectionFactoryConfig.PREFIX, ExecutorConfiguration.PREFIX})
+@Retain(invalidatedBy = {SingleRabbitConnectionFactoryConfig.PREFIX, ExecutorConfiguration.PREFIX, RabbitConnectionFactory.METRICS_PREFIX})
 @EachBean(Connection.class)
 public class DefaultChannelPool implements AutoCloseable, ChannelPool {
 

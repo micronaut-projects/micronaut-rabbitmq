@@ -11,5 +11,5 @@ In development mode the consumers follow changes to the code without a restart o
 
 A change that restarts the application starts the consumers of the new application context, and the stopped context cancels its own. Across such a restart the connection and its channel pool are kept, so that the consumers of the new context register on the same connection, unless:
 
-* the configuration under `rabbitmq` or `micronaut.executors` changed, in which case the connection is closed and the new context opens one from the changed configuration, or
+* the configuration under `rabbitmq`, `micronaut.executors` or `micronaut.metrics` changed, in which case the connection is closed and the new context opens one from the changed configuration, or
 * the RabbitMQ metrics are collected, in which case each context opens its own connection, as a connection records its metrics into the meter registry of the context that created it.

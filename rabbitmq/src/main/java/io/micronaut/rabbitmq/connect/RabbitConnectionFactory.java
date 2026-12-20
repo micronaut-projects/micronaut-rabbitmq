@@ -50,13 +50,20 @@ import java.util.concurrent.TimeoutException;
  */
 @Factory
 public class RabbitConnectionFactory implements BeanPreDestroyEventListener<ExecutorService> {
+    /**
+     * The prefix of the metrics configuration: a connection records its metrics through the collector it was created
+     * with, so that a change of whether, or how, they are collected, such as the RabbitMQ metrics binder being enabled,
+     * releases the connection development mode retains.
+     */
+    static final String METRICS_PREFIX = "micronaut.metrics";
+
     private static final Logger LOG = LoggerFactory.getLogger(RabbitConnectionFactory.class);
     private final ConcurrentLinkedQueue<ActiveConnection> activeConnections = new ConcurrentLinkedQueue<>();
 
     /**
      * Creates the connection. Development mode retains it across a restart, with the consumer executor service it
-     * dispatches on, until the configuration of either changes: the consumers of the stopped generation are cancelled
-     * as it stops, and the next generation consumes on the same connection.
+     * dispatches on, until the configuration of either, or the metrics configuration, changes: the consumers of the
+     * stopped generation are cancelled as it stops, and the next generation consumes on the same connection.
      *
      * @param connectionFactory The factory to create the connection
      * @param temporarilyDownConnectionManager The temporarily down connection manager
@@ -66,7 +73,7 @@ public class RabbitConnectionFactory implements BeanPreDestroyEventListener<Exec
      */
     @Singleton
     @EachBean(RabbitConnectionFactoryConfig.class)
-    @Retain(invalidatedBy = {SingleRabbitConnectionFactoryConfig.PREFIX, ExecutorConfiguration.PREFIX})
+    @Retain(invalidatedBy = {SingleRabbitConnectionFactoryConfig.PREFIX, ExecutorConfiguration.PREFIX, METRICS_PREFIX})
     Connection connection(RabbitConnectionFactoryConfig connectionFactory,
                           TemporarilyDownConnectionManager temporarilyDownConnectionManager,
                           BeanDependencyResolver dependencies) {

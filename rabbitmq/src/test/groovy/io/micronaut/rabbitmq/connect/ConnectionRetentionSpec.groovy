@@ -53,7 +53,7 @@ class ConnectionRetentionSpec extends Specification {
         ]
 
         then:
-        retained.every { it.getAnnotationMetadata().getDeclaredMetadata().stringValues(Retain, "invalidatedBy") as List == ['rabbitmq', 'micronaut.executors'] }
+        retained.every { it.getAnnotationMetadata().getDeclaredMetadata().stringValues(Retain, "invalidatedBy") as List == ['rabbitmq', 'micronaut.executors', 'micronaut.metrics'] }
         closure.every { BeanDefinition<?> definition ->
             !definition.isProxy() && definition.requiredComponents.every { Class<?> type ->
                 !BeanLocator.isAssignableFrom(type)

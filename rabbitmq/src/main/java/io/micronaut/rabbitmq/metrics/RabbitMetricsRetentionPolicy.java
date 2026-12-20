@@ -34,6 +34,10 @@ import static io.micronaut.configuration.metrics.micrometer.MeterRegistryFactory
  * registry of a stopped context. Refused, the connection is closed with the context, and so is the channel pool that
  * holds it, and the next context opens one that records into its own registry.
  *
+ * <p>The policies are those of the context that stops, so this one does not see the metrics being enabled by the
+ * restart itself: the connection and its channel pool are released then by the change under
+ * {@code micronaut.metrics} their {@link io.micronaut.context.annotation.Retain} declares.</p>
+ *
  * <p>It exists only in development mode, where a launcher consults it as it restarts the application, and only when
  * {@link RabbitMetricsInterceptor} does, so nothing of it is on the path of a message.</p>
  *

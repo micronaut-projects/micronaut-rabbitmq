@@ -12,6 +12,8 @@ dependencies {
     testImplementation(platform(mn.micronaut.core.bom))
     testImplementation(projects.micronautRabbitmq)
     testImplementation(mnSerde.micronaut.serde.jackson)
+    // a test enables the RabbitMQ metrics on a restart
+    testImplementation(mnMicrometer.micronaut.micrometer.core)
     testImplementation(mn.micronaut.dev.tck)
     // the reload harness compiles the application under test with the processors on the test classpath
     testImplementation(mn.micronaut.inject.java)
