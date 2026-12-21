@@ -352,18 +352,14 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
 
     private boolean initialize() throws IOException, TimeoutException {
         synchronized (initialized) {
-            try {
-                // Try to initialize the connection unless it's already up
-                if (!initialized.compareAndSet(false, true)) {
-                    return initialized.get();
-                }
-                super.init();
-                LOG.info("RabbitMQ connection is up now");
-            } catch (Exception e) {
-                // We will try to initialize the connection again
-                initialized.set(false);
-                throw e;
+            // Try to initialize the connection unless it's already up: a caller arriving while an attempt is in
+            // progress waits for it, and the connection is up only once an attempt succeeded, else it is tried again
+            if (initialized.get()) {
+                return true;
             }
+            super.init();
+            initialized.set(true);
+            LOG.info("RabbitMQ connection is up now");
         }
         // notified once the lock is released: a listener may wait for a lock held by a thread that waits for this one
         notifyInitialized();
