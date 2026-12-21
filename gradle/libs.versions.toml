@@ -4,7 +4,7 @@ micronaut-platform = "5.2.10"
 micronaut-test = "5.0.0"
 micronaut-gradle-plugin = "5.1.0"
 
-awaitility = '4.3.0'
+awaitility = '4.4.1'
 jsr305 = "3.0.2"
 managed-amqp-client = '5.39.0'
 micronaut-micrometer = "6.2.0"
