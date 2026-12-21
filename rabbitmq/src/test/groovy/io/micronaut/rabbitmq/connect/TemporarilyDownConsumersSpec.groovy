@@ -243,8 +243,14 @@ class TemporarilyDownConsumersSpec extends Specification {
         CountDownLatch wasNotified = new CountDownLatch(1)
         CountDownLatch lastWasNotified = new CountDownLatch(1)
         AtomicBoolean removedWasNotified = new AtomicBoolean()
+        AtomicBoolean notifiedUnderInitializationLock = new AtomicBoolean()
         connection.addEventuallyUpListener {throw new RuntimeException('testing') }
-        connection.addEventuallyUpListener { wasNotified.countDown() }
+        // a listener that registers consumers waits for the lock of their registration, which a thread can hold while
+        // waiting for the connection to be initialized: the listeners must not be notified under its lock
+        connection.addEventuallyUpListener {
+            notifiedUnderInitializationLock.set(Thread.holdsLock(connection.@initialized))
+            wasNotified.countDown()
+        }
         TemporarilyDownConnection.EventuallyUpListener removed = { removedWasNotified.set(true) } as TemporarilyDownConnection.EventuallyUpListener
         connection.addEventuallyUpListener(removed)
         connection.removeEventuallyUpListener(removed)
@@ -261,6 +267,7 @@ class TemporarilyDownConsumersSpec extends Specification {
         wasNotified.await(10, TimeUnit.SECONDS)
         lastWasNotified.await(10, TimeUnit.SECONDS)
         !removedWasNotified.get()
+        !notifiedUnderInitializationLock.get()
 
         and:
         connection.address != null

@@ -354,19 +354,20 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
         synchronized (initialized) {
             try {
                 // Try to initialize the connection unless it's already up
-                if (initialized.compareAndSet(false, true)) {
-                    super.init();
-                    LOG.info("RabbitMQ connection is up now");
-                    notifyInitialized();
-                    return true;
+                if (!initialized.compareAndSet(false, true)) {
+                    return initialized.get();
                 }
+                super.init();
+                LOG.info("RabbitMQ connection is up now");
             } catch (Exception e) {
                 // We will try to initialize the connection again
                 initialized.set(false);
                 throw e;
             }
         }
-        return initialized.get();
+        // notified once the lock is released: a listener may wait for a lock held by a thread that waits for this one
+        notifyInitialized();
+        return true;
     }
 
     private void notifyInitialized() {
