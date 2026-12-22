@@ -81,7 +81,7 @@ class StaticPublisherState {
         this.reactivePublisher = reactivePublisher;
         Class<?> javaReturnType = returnType.getType();
         this.reactive = Publishers.isConvertibleToPublisher(javaReturnType);
-        if (this.reactive || isCompletionStage(javaReturnType)) {
+        if (this.reactive || returnType.isAsync() || isCompletionStage(javaReturnType)) {
             this.dataType = returnType.getFirstTypeVariable()
                     .orElse(Argument.VOID);
         } else {
