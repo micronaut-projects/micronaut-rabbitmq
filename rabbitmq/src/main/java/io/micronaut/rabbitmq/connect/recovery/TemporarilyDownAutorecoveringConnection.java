@@ -42,7 +42,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.net.InetAddress;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -52,7 +51,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 import static java.util.function.Predicate.not;
-import static java.util.Collections.synchronizedList;
 
 /**
  * Default implementation of a {@link TemporarilyDownConnection}.
@@ -67,7 +65,7 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
     private final Function<Throwable, RuntimeException> sneaky = x -> new TemporarilyDownRuntimeException(this, x);
     private final Function<Throwable, IOException> io = x -> new TemporarilyDownIOException(this, x);
     private final AtomicBoolean initialized = new AtomicBoolean();
-    private final List<EventuallyUpListener> eventuallyUpListeners = synchronizedList(new ArrayList<>());
+    private final EventuallyUpListeners eventuallyUpListeners = new EventuallyUpListeners();
 
     TemporarilyDownAutorecoveringConnection(RabbitConnectionFactoryConfig factory, ExecutorService executor) {
         super(
@@ -330,7 +328,12 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
 
     @Override
     public void addEventuallyUpListener(EventuallyUpListener listener) {
-        this.eventuallyUpListeners.add(listener);
+        eventuallyUpListeners.add(this, listener);
+    }
+
+    @Override
+    public void removeEventuallyUpListener(EventuallyUpListener listener) {
+        eventuallyUpListeners.remove(listener);
     }
 
     private <E extends Throwable> boolean checkInitialized(Function<Throwable, E> mapper) throws E {
@@ -349,30 +352,21 @@ class TemporarilyDownAutorecoveringConnection extends AutorecoveringConnection i
 
     private boolean initialize() throws IOException, TimeoutException {
         synchronized (initialized) {
-            try {
-                // Try to initialize the connection unless it's already up
-                if (initialized.compareAndSet(false, true)) {
-                    super.init();
-                    LOG.info("RabbitMQ connection is up now");
-                    notifyInitialized();
-                    return true;
-                }
-            } catch (Exception e) {
-                // We will try to initialize the connection again
-                initialized.set(false);
-                throw e;
+            // Try to initialize the connection unless it's already up: a caller arriving while an attempt is in
+            // progress waits for it, and the connection is up only once an attempt succeeded, else it is tried again
+            if (initialized.get()) {
+                return true;
             }
+            super.init();
+            initialized.set(true);
+            LOG.info("RabbitMQ connection is up now");
         }
-        return initialized.get();
+        // notified once the lock is released: a listener may wait for a lock held by a thread that waits for this one
+        notifyInitialized();
+        return true;
     }
 
     private void notifyInitialized() {
-        for (EventuallyUpListener listener : eventuallyUpListeners) {
-            try {
-                listener.onConnectionInitialized(this);
-            } catch (Exception e) {
-                LOG.error("Callback threw an exception", e);
-            }
-        }
+        eventuallyUpListeners.connectionInitialized(this);
     }
 }
