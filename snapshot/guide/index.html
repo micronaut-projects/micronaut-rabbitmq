@@ -2644,6 +2644,37 @@ RxJava 1 is not supported. Publisher acknowledgements will be executed on the IO
 <div class="paragraph">
 <p>The implementation that powers <code>@RabbitListener</code> (defined by the <a href="../api/io/micronaut/configuration/rabbitmq/intercept/RabbitMQConsumerAdvice.html">RabbitMQConsumerAdvice</a> class) is, however, very flexible and offers a range of options for defining RabbitMQ consumers.</p>
 </div>
+<div class="sect1">
+<h2 id="_development_mode">Development Mode</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>In development mode the consumers follow changes to the code without a restart of the application:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>A change applied in place to a listener class, or a listener definition that is added or removed, restarts <strong>all</strong> the consumers, not only those of the changed listener: the changed listener beans are created again, then the consumer advice, which cancels every consumer it started and starts them again on top of the new beans. Queues served by unchanged listeners therefore have their consumers cancelled and registered again too, and a message is delivered to the new consumers once they are registered.</p>
+</li>
+<li>
+<p>A change applied in place to a serializer, an argument binder, a <code>@RabbitClient</code>, or a factory that produces one, creates the changed beans again, then the serializer and binder registries and the clients, and restarts the consumers.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>A change that restarts the application starts the consumers of the new application context, and the stopped context cancels its own. Across such a restart the connection and its channel pool are kept, so that the consumers of the new context register on the same connection, unless:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>the configuration under <code>rabbitmq</code>, <code>micronaut.executors</code> or <code>micronaut.metrics</code> changed, in which case the connection is closed and the new context opens one from the changed configuration, or</p>
+</li>
+<li>
+<p>the RabbitMQ metrics are collected, in which case each context opens its own connection, as a connection records its metrics into the meter registry of the context that created it.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
 
 <h2 id="consumerMethods"><a class="anchor" href="#consumerMethods"></a>7.1 Defining @RabbitListener Methods</h2>
 

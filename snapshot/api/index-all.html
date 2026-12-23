@@ -642,6 +642,10 @@ is enabled for the connection of this pool.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/rabbitmq/connect/ClusterRabbitConnectionFactoryConfig.html#PREFIX" class="member-name-link">PREFIX</a> - Static variable in class io.micronaut.rabbitmq.connect.<a href="io/micronaut/rabbitmq/connect/ClusterRabbitConnectionFactoryConfig.html" title="class in io.micronaut.rabbitmq.connect">ClusterRabbitConnectionFactoryConfig</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/rabbitmq/connect/SingleRabbitConnectionFactoryConfig.html#PREFIX" class="member-name-link">PREFIX</a> - Static variable in class io.micronaut.rabbitmq.connect.<a href="io/micronaut/rabbitmq/connect/SingleRabbitConnectionFactoryConfig.html" title="class in io.micronaut.rabbitmq.connect">SingleRabbitConnectionFactoryConfig</a></dt>
+<dd>
+<div class="block">The prefix of the RabbitMQ configuration, under which the cluster configuration is too.</div>
+</dd>
 <dt><a href="io/micronaut/rabbitmq/intercept/RabbitMQConsumerAdvice.html#process(io.micronaut.inject.BeanDefinition,io.micronaut.inject.ExecutableMethod)" class="member-name-link">process(BeanDefinition, ExecutableMethod)</a> - Method in class io.micronaut.rabbitmq.intercept.<a href="io/micronaut/rabbitmq/intercept/RabbitMQConsumerAdvice.html" title="class in io.micronaut.rabbitmq.intercept">RabbitMQConsumerAdvice</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/rabbitmq/reactive/ReactivePublisher.html#publish(io.micronaut.rabbitmq.reactive.RabbitPublishState)" class="member-name-link">publish(RabbitPublishState)</a> - Method in interface io.micronaut.rabbitmq.reactive.<a href="io/micronaut/rabbitmq/reactive/ReactivePublisher.html" title="interface in io.micronaut.rabbitmq.reactive">ReactivePublisher</a></dt>
@@ -984,6 +988,11 @@ operation and returns a Reactor <code>Mono</code>.</div>
 <dt><a href="io/micronaut/rabbitmq/reactive/ReactorReactivePublisher.html#%3Cinit%3E(io.micronaut.rabbitmq.connect.ChannelPool,io.micronaut.rabbitmq.connect.RabbitConnectionFactoryConfig)" class="member-name-link">ReactorReactivePublisher(ChannelPool, RabbitConnectionFactoryConfig)</a> - Constructor for class io.micronaut.rabbitmq.reactive.<a href="io/micronaut/rabbitmq/reactive/ReactorReactivePublisher.html" title="class in io.micronaut.rabbitmq.reactive">ReactorReactivePublisher</a></dt>
 <dd>
 <div class="block">Default constructor.</div>
+</dd>
+<dt><a href="io/micronaut/rabbitmq/connect/recovery/TemporarilyDownConnection.html#removeEventuallyUpListener(io.micronaut.rabbitmq.connect.recovery.TemporarilyDownConnection.EventuallyUpListener)" class="member-name-link">removeEventuallyUpListener(TemporarilyDownConnection.EventuallyUpListener)</a> - Method in interface io.micronaut.rabbitmq.connect.recovery.<a href="io/micronaut/rabbitmq/connect/recovery/TemporarilyDownConnection.html" title="interface in io.micronaut.rabbitmq.connect.recovery">TemporarilyDownConnection</a></dt>
+<dd>
+<div class="block">Removes a listener added with <a href="io/micronaut/rabbitmq/connect/recovery/TemporarilyDownConnection.html#addEventuallyUpListener(io.micronaut.rabbitmq.connect.recovery.TemporarilyDownConnection.EventuallyUpListener)"><code>TemporarilyDownConnection.addEventuallyUpListener(EventuallyUpListener)</code></a>, so that it is not notified
+when the connection is eventually up, such as the listener of a consumer that was closed in the meantime.</div>
 </dd>
 <dt><a href="io/micronaut/rabbitmq/intercept/RabbitMQConsumerAdvice.html#reportActiveTasks()" class="member-name-link">reportActiveTasks()</a> - Method in class io.micronaut.rabbitmq.intercept.<a href="io/micronaut/rabbitmq/intercept/RabbitMQConsumerAdvice.html" title="class in io.micronaut.rabbitmq.intercept">RabbitMQConsumerAdvice</a></dt>
 <dd>
