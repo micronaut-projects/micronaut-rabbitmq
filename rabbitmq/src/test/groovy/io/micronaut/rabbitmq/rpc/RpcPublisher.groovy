@@ -31,4 +31,10 @@ interface RpcPublisher {
 
     @Binding("rpc-list")
     CompletableFuture<List<RpcSpec.Person>> rpcListFuture(String data)
+
+    @Binding("rpc")
+    CompletableFuture<String> rpcFuture(String data)
+
+    @Binding("rpc")
+    CompletionStage<String> rpcStage(String data)
 }

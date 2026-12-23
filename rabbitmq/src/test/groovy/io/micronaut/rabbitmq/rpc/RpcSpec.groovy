@@ -48,4 +48,22 @@ class RpcSpec extends AbstractRabbitMQTest {
     static class Person {
         String name
     }
+
+    void "test RPC call with CompletableFuture return type"() {
+        startContext()
+
+        RpcPublisher producer = applicationContext.getBean(RpcPublisher)
+
+        expect:
+        producer.rpcFuture("hello").get() == "HELLO"
+    }
+
+    void "test RPC call with CompletionStage return type"() {
+        startContext()
+
+        RpcPublisher producer = applicationContext.getBean(RpcPublisher)
+
+        expect:
+        producer.rpcStage("world").toCompletableFuture().get() == "WORLD"
+    }
 }
