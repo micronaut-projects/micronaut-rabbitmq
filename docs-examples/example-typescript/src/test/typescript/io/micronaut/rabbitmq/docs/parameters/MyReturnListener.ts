@@ -1,7 +1,7 @@
 import { Requires } from "java:io.micronaut.context.annotation";
 // tag::imports[]
 import { AMQP, Channel, ReturnListener } from "java:com.rabbitmq.client";
-import { ChannelPoolInitializer } from "java:io.micronaut.rabbitmq.connect";
+import { ChannelInitializer } from "java:io.micronaut.rabbitmq.connect";
 import { Singleton } from "java:jakarta.inject";
 import type { bytes, int } from "micronaut";
 // end::imports[]
@@ -9,9 +9,9 @@ import type { bytes, int } from "micronaut";
 @Requires({ property: "spec.name", value: "MandatorySpec" })
 // tag::clazz[]
 @Singleton
-export class MyReturnListener implements ChannelPoolInitializer, ReturnListener {
+export class MyReturnListener extends ChannelInitializer implements ReturnListener {
 
-    initialize(channel: Channel, name: string): void {
+    override initialize(channel: Channel, name: string): void {
         channel.addReturnListener(this); // <1>
     }
 

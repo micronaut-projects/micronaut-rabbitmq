@@ -13,8 +13,3 @@ snippet::io.micronaut.rabbitmq.docs.ChannelPoolListener[tags="clazz", project-ba
 ****
 A Python class cannot extend the `ChannelInitializer` Java class, so the Python example implements the api:configuration.rabbitmq.connect.ChannelPoolInitializer[] interface instead, which is applied to every api:configuration.rabbitmq.connect.ChannelPool[] by this library in the same way.
 ****
-
-[.lang-typescript]
-****
-The TypeScript example implements the api:configuration.rabbitmq.connect.ChannelPoolInitializer[] interface instead of extending `ChannelInitializer`. The library applies it to every api:configuration.rabbitmq.connect.ChannelPool[] in the same way.
-****
