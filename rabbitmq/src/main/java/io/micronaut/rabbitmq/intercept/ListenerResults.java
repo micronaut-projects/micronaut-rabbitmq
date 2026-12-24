@@ -19,6 +19,7 @@ import io.micronaut.core.type.Argument;
 import io.micronaut.core.type.ReturnType;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
@@ -105,6 +106,10 @@ final class ListenerResults {
                 parameters[i] = argument == null ? Argument.of(Object.class, parameter) : argument;
             }
             return Argument.of(raw, name, parameters);
+        }
+        if (type instanceof GenericArrayType array) {
+            Argument<?> component = argument(array.getGenericComponentType(), name, variables);
+            return component == null ? null : Argument.of(component.getType().arrayType(), name, component.getTypeParameters());
         }
         return null;
     }

@@ -195,10 +195,13 @@ class AsyncListenerSpec extends AbstractRabbitMQTest {
         }
 
         when:
+        def cancelled = advice.consumers.find { it.queue == "async-deleted" }
         channel.queueDelete("async-deleted")
-        sleep(1000)
 
-        then: "it is kept while its listener is not done"
+        then: "it has no consumer once the broker has said so, and is kept while its listener is not done"
+        waitFor {
+            assert cancelled.consumer == null
+        }
         advice.consumers.size() == consumers
 
         when:

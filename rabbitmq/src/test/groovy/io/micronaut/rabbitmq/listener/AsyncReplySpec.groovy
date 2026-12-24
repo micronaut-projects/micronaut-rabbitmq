@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class AsyncReplySpec extends AbstractRabbitMQTest {
 
-    private static final List<String> QUEUES = ["async-together", "async-orders", "async-together-answers"]
+    private static final List<String> QUEUES = ["async-together", "async-orders", "async-batch", "async-together-answers"]
 
     Connection connection
     Channel channel
@@ -46,6 +46,10 @@ class AsyncReplySpec extends AbstractRabbitMQTest {
     }
 
     void cleanup() {
+        if (applicationContext?.isRunning()) {
+            // the context waits for a listener that is not done, also when a condition above has failed
+            applicationContext.findBean(Replies).ifPresent { it.done.complete("done") }
+        }
         applicationContext?.close()
         QUEUES.each { channel.queueDelete(it) }
         connection?.close()
@@ -87,6 +91,19 @@ class AsyncReplySpec extends AbstractRabbitMQTest {
         new String(answer.body) == "orders: abc-1, abc-2"
     }
 
+    void "the serializer of a reply is told of an array of what a type variable stands for"() {
+        when:
+        publish("async-batch", "abc")
+        GetResponse answer = null
+        waitFor {
+            answer = answer ?: channel.basicGet("async-together-answers", true)
+            assert answer != null
+        }
+
+        then:
+        new String(answer.body) == "batch: abc-1, abc-2"
+    }
+
     private void publish(String queue, String text) {
         channel.basicPublish("", queue, new AMQP.BasicProperties.Builder().contentType("text/plain").replyTo("async-together-answers").build(), text.bytes)
     }
@@ -96,6 +113,9 @@ class AsyncReplySpec extends AbstractRabbitMQTest {
     }
 
     static class Orders extends CompletableFuture<List<Order>> {
+    }
+
+    static class Batch<T> extends CompletableFuture<List<T[]>> {
     }
 
     @Requires(property = "spec.name", value = "AsyncReplySpec")
@@ -117,6 +137,38 @@ class AsyncReplySpec extends AbstractRabbitMQTest {
             Orders orders = new Orders()
             orders.complete([new Order(name: data + "-1"), new Order(name: data + "-2")])
             return orders
+        }
+
+        @Queue("async-batch")
+        Batch<Order> batch(String data) {
+            Batch<Order> batch = new Batch<>()
+            batch.complete([[new Order(name: data + "-1"), new Order(name: data + "-2")] as Order[]])
+            return batch
+        }
+    }
+
+    @Requires(property = "spec.name", value = "AsyncReplySpec")
+    @Singleton
+    static class BatchSerDes implements RabbitMessageSerDes<List<Order[]>> {
+
+        @Override
+        List<Order[]> deserialize(RabbitConsumerState consumerState, Argument<List<Order[]>> argument) {
+            throw new UnsupportedOperationException()
+        }
+
+        @Override
+        byte[] serialize(List<Order[]> data, MutableBasicProperties properties) {
+            return ("batch: " + data*.toList().flatten()*.name.join(", ")).bytes
+        }
+
+        @Override
+        boolean supports(Argument<List<Order[]>> type) {
+            return type.type == List && type.firstTypeVariable.map { it.type == Order[] }.orElse(false)
+        }
+
+        @Override
+        int getOrder() {
+            return HIGHEST_PRECEDENCE
         }
     }
 
