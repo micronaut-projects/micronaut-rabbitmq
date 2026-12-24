@@ -1,13 +1,13 @@
 package io.micronaut.rabbitmq.docs.publisher.acknowledge
 
-import com.rabbitmq.client.Connection
 import io.micronaut.context.annotation.Property
-import io.micronaut.rabbitmq.docs.RabbitMQTest
+import io.micronaut.rabbitmq.docs.RabbitMQProperties
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.{Test, TestInstance}
 import org.reactivestreams.{Subscriber, Subscription}
+import scala.jdk.CollectionConverters.*
 
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
@@ -15,10 +15,10 @@ import java.util.concurrent.atomic.AtomicInteger
 @MicronautTest
 @Property(name = "spec.name", value = "PublisherAcknowledgeSpec")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class PublisherAcknowledgeSpec extends RabbitMQTest:
+class PublisherAcknowledgeSpec extends RabbitMQProperties:
 
   @Test
-  def testPublisherAcknowledgement(productClient: ProductClient, connection: Connection): Unit =
+  def testPublisherAcknowledgement(productClient: ProductClient, productListener: ProductListener): Unit =
     val successCount = AtomicInteger()
     val errorCount = AtomicInteger()
 
@@ -49,6 +49,4 @@ class PublisherAcknowledgeSpec extends RabbitMQTest:
 
     await().atMost(60, SECONDS).until(() => successCount.get + errorCount.get == 2)
     assertEquals(0, errorCount.get)
-
-    val messages = takeMessages(connection, "product", 2)
-    assertEquals(Set("publisher body", "future body"), messages.map(message => String(message.getBody)).toSet)
+    await().atMost(60, SECONDS).until(() => productListener.messageLengths.asScala.toSet == Set(14, 11))

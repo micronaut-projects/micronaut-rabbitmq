@@ -10,7 +10,7 @@ managed-amqp-client = '5.39.0'
 micronaut-micrometer = "6.2.0"
 micronaut-serde = "3.2.6"
 micronaut-cache = "6.2.0"
-micronaut-scala = "1.0.0-M3"
+micronaut-scala = "1.0.0-M4"
 # The compiler plugin of Micronaut Scala is published once per Scala version, so this must be a version it supports
 scala = "3.9.0"
 

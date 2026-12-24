@@ -34,11 +34,6 @@ snippet::io.micronaut.rabbitmq.docs.consumer.custom.annotation.DeliveryTagAnnota
 
 The annotation can now be used on the argument in a consumer method.
 
-[.multi-language-text.lang-scala]
---
-NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@RabbitListener`.
---
-
 snippet::io.micronaut.rabbitmq.docs.consumer.custom.annotation.ProductListener[tags="imports,clazz", project-base="docs-examples/example"]
 
 ==== Type Binding

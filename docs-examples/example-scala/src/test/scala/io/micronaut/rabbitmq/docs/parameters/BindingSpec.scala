@@ -1,23 +1,24 @@
 package io.micronaut.rabbitmq.docs.parameters
 
-import com.rabbitmq.client.Connection
 import io.micronaut.context.annotation.Property
-import io.micronaut.rabbitmq.docs.RabbitMQTest
+import io.micronaut.rabbitmq.docs.RabbitMQProperties
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.{Test, TestInstance}
+import scala.jdk.CollectionConverters.*
+
+import java.util.concurrent.TimeUnit.SECONDS
 
 @MicronautTest
 @Property(name = "spec.name", value = "BindingSpec")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class BindingSpec extends RabbitMQTest:
+class BindingSpec extends RabbitMQProperties:
 
   @Test
-  def testDynamicBinding(productClient: ProductClient, connection: Connection): Unit =
+  def testDynamicBinding(productClient: ProductClient, productListener: ProductListener): Unit =
     // tag::producer[]
     productClient.send("message body".getBytes)
     productClient.send("product", "message body2".getBytes)
     // end::producer[]
 
-    val messages = takeMessages(connection, "product", 2)
-    assertEquals(Set("message body", "message body2"), messages.map(message => String(message.getBody)).toSet)
+    await().atMost(60, SECONDS).until(() => productListener.messageLengths.asScala.toSet == Set(12, 13))

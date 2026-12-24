@@ -1,10 +1,5 @@
 The "server side" in this case starts with the consumption of a message, and then a new message is published to the reply to queue.
 
-[.multi-language-text.lang-scala]
---
-NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@RabbitListener`.
---
-
 snippet::io.micronaut.rabbitmq.docs.rpc.ProductListener[tags="imports,clazz", project-base="docs-examples/example"]
 
 <1> The reply to property is injected. If the consumer will not always be participating in RPC this could be annotated with `@Nullable` to allow both use cases.

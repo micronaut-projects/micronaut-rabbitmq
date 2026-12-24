@@ -6,11 +6,6 @@ There are three ways a message can be acknowledged, rejected, or not acknowledge
 
 === Acknowledgement Type
 
-[.multi-language-text.lang-scala]
---
-NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@RabbitListener`.
---
-
 snippet::io.micronaut.rabbitmq.docs.consumer.acknowledge.type.ProductListener[tags="imports,clazz", project-base="docs-examples/example"]
 
 <1> The `reQueue` and `autoAcknowledgment` options are no longer considered when the method has a api:configuration.rabbitmq.bind.RabbitAcknowledgement[] argument.
