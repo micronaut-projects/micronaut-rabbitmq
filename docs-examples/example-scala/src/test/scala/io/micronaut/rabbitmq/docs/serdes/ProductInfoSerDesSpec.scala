@@ -7,7 +7,7 @@ import io.micronaut.rabbitmq.bind.RabbitConsumerState
 import io.micronaut.rabbitmq.docs.RabbitMQTest
 import io.micronaut.rabbitmq.serdes.RabbitMessageSerDesRegistry
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
-import org.junit.jupiter.api.Assertions.{assertEquals, assertThrows, assertTrue}
+import org.junit.jupiter.api.Assertions.{assertEquals, assertNull, assertThrows, assertTrue}
 import org.junit.jupiter.api.{Test, TestInstance}
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -64,3 +64,7 @@ class ProductInfoSerDesSpec extends RabbitMQTest:
   def testRejectsSizesTheFormatCannotRepresent(serDes: ProductInfoSerDes): Unit =
     for size <- List("null", "a|b") do
       assertThrows(classOf[IllegalArgumentException], () => serDes.serialize(ProductInfo(Some(size), 10L, true), null))
+
+  @Test
+  def testRejectsAFourthField(serDes: ProductInfoSerDes): Unit =
+    assertNull(serDes.deserialize(RabbitConsumerState(null, null, "small|10|true|".getBytes(UTF_8), null), Argument.of(classOf[ProductInfo])))

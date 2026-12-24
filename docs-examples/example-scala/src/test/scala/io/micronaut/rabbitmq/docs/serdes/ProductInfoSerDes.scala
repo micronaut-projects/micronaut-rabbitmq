@@ -21,7 +21,7 @@ class ProductInfoSerDes(conversionService: ConversionService) // <3>
   extends RabbitMessageSerDes[ProductInfo]: // <2>
 
   override def deserialize(consumerState: RabbitConsumerState, argument: Argument[ProductInfo]): ProductInfo = // <4>
-    String(consumerState.getBody, UTF_8).split("\\|") match
+    String(consumerState.getBody, UTF_8).split("\\|", -1) match
       case Array(size, rawCount, rawSealed) =>
         val productInfo =
           for
