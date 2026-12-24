@@ -28,7 +28,7 @@ To listen to RabbitMQ messages you can use the ann:configuration.rabbitmq.annota
 
 The following example will listen for messages published by the `ProductClient` in the previous section:
 
-[.lang-scala]
+[.multi-language-text.lang-scala]
 --
 NOTE: Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@RabbitListener`, so the listener examples of this guide have no Scala version yet. Clients, argument binders and custom serializers work.
 --
