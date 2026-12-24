@@ -16,6 +16,7 @@
 package io.micronaut.rabbitmq.reactive;
 
 import com.rabbitmq.client.AMQP;
+import com.rabbitmq.client.AlreadyClosedException;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.ConfirmListener;
 import com.rabbitmq.client.Envelope;
@@ -30,6 +31,7 @@ import io.micronaut.rabbitmq.connect.RabbitConnectionFactoryConfig;
 import io.micronaut.rabbitmq.exception.RabbitClientException;
 import io.micronaut.rabbitmq.intercept.DefaultConsumer;
 import reactor.core.Disposable;
+import reactor.core.Disposables;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.MonoSink;
@@ -38,6 +40,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -160,12 +163,24 @@ public class ReactorReactivePublisher implements ReactivePublisher {
      * @see Channel#basicPublish(String, String, AMQP.BasicProperties, byte[])
      */
     protected Mono<RabbitConsumerState> publishRpcInternal(Channel channel, RabbitPublishState publishState) {
-        return returnChannelOnTerminate(channel, Mono.<RabbitConsumerState>create(subscriber -> {
-            Disposable listener = null;
+        Runnable returnChannel = returnChannelOnce(channel, new AtomicBoolean());
+        return Mono.<RabbitConsumerState>create(subscriber -> {
+            Disposable.Swap listener = Disposables.swap();
+            // RabbitMQ allows one direct reply-to consumer per channel. So after a cancel, e.g. by the RPC timeout,
+            // the channel goes back to the pool only once the setup below is done with it and the reply consumer
+            // is cancelled. Whichever of the setup and the cancel ends last does that.
+            AtomicInteger setupAndCancelLeft = new AtomicInteger(2);
+            Runnable cleanupAfterCancel = () -> {
+                if (setupAndCancelLeft.decrementAndGet() == 0) {
+                    listener.dispose();
+                    returnChannel.run();
+                }
+            };
+            subscriber.onCancel(cleanupAfterCancel::run);
             try {
                 String correlationId = UUID.randomUUID().toString();
                 AMQP.BasicProperties properties = publishState.getProperties().builder().correlationId(correlationId).build();
-                listener = createConsumer(channel, publishState, correlationId, subscriber);
+                listener.update(createConsumer(channel, publishState, correlationId, subscriber));
 
                 channel.basicPublish(
                         publishState.getExchange(),
@@ -175,12 +190,12 @@ public class ReactorReactivePublisher implements ReactivePublisher {
                         publishState.getBody()
                 );
             } catch (IOException e) {
-                if (listener != null) {
-                    listener.dispose();
-                }
+                listener.dispose();
                 subscriber.error(new MessagingClientException("Failed to publish the message", e));
+            } finally {
+                cleanupAfterCancel.run();
             }
-        }));
+        }).doOnTerminate(returnChannel);
     }
 
     /**
@@ -326,11 +341,15 @@ public class ReactorReactivePublisher implements ReactivePublisher {
         AtomicBoolean disposed = new AtomicBoolean();
 
         Consumer<String> dispose = (consumerTag) -> {
-            if (disposed.compareAndSet(false, true)) {
-                try {
-                    channel.basicCancel(consumerTag);
-                } catch (IOException e) {
-                    //no-op
+            // a second caller, e.g. a cancel racing a reply, waits for basicCancel so it cannot return the channel
+            // to the pool while the consumer is still registered
+            synchronized (disposed) {
+                if (disposed.compareAndSet(false, true)) {
+                    try {
+                        channel.basicCancel(consumerTag);
+                    } catch (IOException | AlreadyClosedException e) {
+                        //no-op
+                    }
                 }
             }
         };
