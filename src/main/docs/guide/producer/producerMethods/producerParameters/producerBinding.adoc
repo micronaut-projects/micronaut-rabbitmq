@@ -9,6 +9,11 @@ snippet::io.micronaut.rabbitmq.docs.parameters.ProductClient[tags="imports,clazz
 
 If multiple RabbitMQ servers have been configured, the name of the server can be set in the ann:configuration.rabbitmq.annotation.Binding[] annotation to designate which connection should be used to publish messages.
 
+[.multi-language-text.lang-scala]
+--
+NOTE: This example has no Scala version yet, because Micronaut Scala 1.0.0-M3 ignores the `connection` member of `@Binding`. Until that is fixed, a Scala client always uses the default connection.
+--
+
 snippet::io.micronaut.rabbitmq.docs.consumer.connection.ProductClient[tags="imports,clazz", project-base="docs-examples/example"]
 
 <1> The connection is set on the binding annotation.

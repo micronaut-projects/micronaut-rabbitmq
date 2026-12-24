@@ -8,16 +8,23 @@ import io.micronaut.core.bind.exceptions.UnsatisfiedArgumentException
 import io.micronaut.rabbitmq.bind.{RabbitBinderRegistry, RabbitConsumerState}
 import io.micronaut.rabbitmq.docs.RabbitMQTest
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
-import jakarta.inject.Singleton
+import jakarta.inject.{Inject, Singleton}
 import org.junit.jupiter.api.Assertions.{assertEquals, assertThrows}
 import org.junit.jupiter.api.{Test, TestInstance}
 
+import scala.compiletime.uninitialized
 import scala.jdk.CollectionConverters.*
 
 @MicronautTest
 @Property(name = "spec.name", value = "ProductInfoSpec")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ProductInfoSpec(context: ApplicationContext, binders: RabbitBinderRegistry) extends RabbitMQTest:
+class ProductInfoSpec extends RabbitMQTest:
+
+  @Inject
+  var context: ApplicationContext = uninitialized
+
+  @Inject
+  var binders: RabbitBinderRegistry = uninitialized
 
   @Test
   def testUsingACustomTypeBinder(): Unit =
