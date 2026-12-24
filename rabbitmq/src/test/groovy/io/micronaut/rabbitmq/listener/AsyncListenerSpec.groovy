@@ -182,6 +182,64 @@ class AsyncListenerSpec extends AbstractRabbitMQTest {
         }
     }
 
+    void "closing waits for the listener of a consumer that the broker cancelled"() {
+        given:
+        applicationContext.close()
+        startContext("rabbitmq.topology-recovery-enabled": false)
+        AsyncConsumer consumer = applicationContext.getBean(AsyncConsumer)
+        RabbitMQConsumerAdvice advice = applicationContext.getBean(RabbitMQConsumerAdvice)
+        int consumers = advice.consumers.size()
+        publish("async-deleted", "abc")
+        waitFor {
+            assert consumer.channel != null
+        }
+
+        when:
+        channel.queueDelete("async-deleted")
+        sleep(1000)
+
+        then: "it is kept while its listener is not done"
+        advice.consumers.size() == consumers
+
+        when:
+        CompletableFuture<Void> closed = CompletableFuture.runAsync { advice.close() }
+        sleep(1000)
+
+        then:
+        !closed.isDone()
+
+        when:
+        consumer.done.complete(null)
+        closed.get(10, TimeUnit.SECONDS)
+
+        then:
+        advice.reportActiveTasks().asLong == 0
+        advice.consumers.isEmpty()
+        consumer.errors.isEmpty()
+    }
+
+    void "a consumer that the broker cancelled is forgotten once its listener is done"() {
+        given:
+        applicationContext.close()
+        startContext("rabbitmq.topology-recovery-enabled": false)
+        AsyncConsumer consumer = applicationContext.getBean(AsyncConsumer)
+        RabbitMQConsumerAdvice advice = applicationContext.getBean(RabbitMQConsumerAdvice)
+        int consumers = advice.consumers.size()
+        publish("async-deleted", "abc")
+        waitFor {
+            assert consumer.channel != null
+        }
+
+        when:
+        channel.queueDelete("async-deleted")
+        consumer.done.complete(null)
+
+        then:
+        waitFor {
+            assert advice.consumers.size() == consumers - 1
+        }
+    }
+
     void "a consumer that replaces one whose channel failed waits for the listener"() {
         given:
         AsyncConsumer consumer = applicationContext.getBean(AsyncConsumer)

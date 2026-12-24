@@ -83,6 +83,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * An {@link ExecutableMethodProcessor} that will process all beans annotated
@@ -418,12 +420,13 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
         /**
          * Inspired by {@link com.rabbitmq.client.DeliverCallback#handle(String, Delivery)}.
          *
-         * @param channel that is used to register the consumer for this callback
-         * @param message the delivered message
+         * @param channel    that is used to register the consumer for this callback
+         * @param publishing held to publish on the channel, which the client allows one thread at a time
+         * @param message    the delivered message
          * @return {@code null} once the message is handled, or for an asynchronous listener what is left to do when it
          *         is done, which can block
          */
-        @Nullable CompletableFuture<Settlement> handle(Channel channel, Delivery message);
+        @Nullable CompletableFuture<Settlement> handle(Channel channel, Lock publishing, Delivery message);
 
         /**
          * @return Whether the listener is declared to be asynchronous
@@ -473,7 +476,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
 
         @Override
         @SuppressWarnings("java:S1181") // Any failure of the listener is handled as the listener's
-        public @Nullable CompletableFuture<Settlement> handle(Channel channel, Delivery message) {
+        public @Nullable CompletableFuture<Settlement> handle(Channel channel, Lock publishing, Delivery message) {
             final RabbitConsumerState state = new RabbitConsumerState(message.getEnvelope(),
                     message.getProperties(), message.getBody(), channel);
 
@@ -492,13 +495,13 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 if (isAsync() && returnedValue instanceof CompletionStage<?> stage) {
                     CompletableFuture<Settlement> settlement = new CompletableFuture<>();
                     stage.whenComplete((value, error) -> settlement.complete(
-                            connectionLost -> settle(channel, message, state, connectionLost, value, error instanceof CompletionException && error.getCause() != null ? error.getCause() : error)));
+                            connectionLost -> settle(channel, publishing, message, state, connectionLost, value, error instanceof CompletionException && error.getCause() != null ? error.getCause() : error)));
                     return settlement;
                 }
             } catch (Throwable e) {
                 failure = e;
             }
-            settle(channel, message, state, false, returnedValue, failure);
+            settle(channel, publishing, message, state, false, returnedValue, failure);
             return null;
         }
 
@@ -537,6 +540,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          * failure of the method, or to reply, is handled as the listener's and rejects the message.
          *
          * @param channel       The channel the message was delivered on
+         * @param publishing    Held to publish on the channel
          * @param message       The message
          * @param state         The message, as the method is bound to it
          * @param connectionLost Whether the message was delivered on a connection that is lost
@@ -544,7 +548,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          * @param failure       The failure of the method, if it failed
          */
         @SuppressWarnings("java:S1181") // Any failure of the listener is handled as the listener's
-        private void settle(Channel channel, Delivery message, RabbitConsumerState state, boolean connectionLost,
+        private void settle(Channel channel, Lock publishing, Delivery message, RabbitConsumerState state, boolean connectionLost,
                             @Nullable Object returnedValue, @Nullable Throwable failure) {
             try (RabbitMessageCloseable closeable = new RabbitMessageCloseable(state, false, reQueue)
                     .withAcknowledgmentAction(skipAckActions || connectionLost ? AcknowledgmentAction.NONE : AcknowledgmentAction.NACK)) {
@@ -554,7 +558,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 if (!connectionLost || skipAckActions) {
                     // otherwise the message is delivered again, and the reply to it is the one to send. One that the
                     // method acknowledges itself may be acknowledged by now, and is then not delivered again
-                    reply(channel, message, state, returnedValue);
+                    reply(channel, publishing, message, state, returnedValue);
                 }
 
                 if (!skipAckActions && !connectionLost) {
@@ -575,12 +579,13 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          * message replies to a queue.
          *
          * @param channel       The channel the message was delivered on
+         * @param publishing    Held to publish on the channel
          * @param message       The message
          * @param state         The message, as the method is bound to it
          * @param returnedValue The result of the method
          * @throws IOException if the reply cannot be published
          */
-        private void reply(Channel channel, Delivery message, RabbitConsumerState state, @Nullable Object returnedValue) throws IOException {
+        private void reply(Channel channel, Lock publishing, Delivery message, RabbitConsumerState state, @Nullable Object returnedValue) throws IOException {
             String replyTo = message.getProperties().getReplyTo();
             if (isVoid || StringUtils.isEmpty(replyTo)) {
                 return;
@@ -590,7 +595,12 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
 
             byte[] converted = returnedValue == null ? null : serialize(returnedValue, replyProps, state);
 
-            channel.basicPublish("", replyTo, replyProps.toBasicProperties(), converted);
+            publishing.lock();
+            try {
+                channel.basicPublish("", replyTo, replyProps.toBasicProperties(), converted);
+            } finally {
+                publishing.unlock();
+            }
         }
 
         /**
@@ -729,10 +739,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          */
         public synchronized void cancel() {
             stopConsuming();
-            if (consumer == null) {
-                return;
-            }
-
+            // without one, as the broker cancelled it or its channel failed, its messages can still be handled
             com.rabbitmq.client.DefaultConsumer canceledConsumer = consumer;
             try {
                 while (handlingDeliveryCount.get() > 0) {
@@ -742,7 +749,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 Thread.currentThread().interrupt();
             } finally {
                 consumers.remove(this);
-                if (release(canceledConsumer)) {
+                if (canceledConsumer != null && release(canceledConsumer)) {
                     channelPool.returnChannel(canceledConsumer.getChannel());
                 }
             }
@@ -802,6 +809,8 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 private final WaitingMessages waiting = asyncMessages != null ? asyncMessages : new WaitingMessages();
                 /** The messages that need the channel, to be acknowledged or replied to. */
                 private int outstanding;
+                /** Several messages can be replied to at once if the listener has an executor. */
+                private final Lock publishing = new ReentrantLock();
                 private boolean returnChannel;
                 private int shutdowns;
 
@@ -816,7 +825,8 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                  */
                 @Override
                 public void handleCancel(String consumerTag) throws IOException {
-                    if (release(this)) {
+                    boolean released = release(this);
+                    if (released) {
                         returnChannelWhenHandled();
                     }
 
@@ -828,7 +838,11 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                     } else {
                         LOG.warn("The RabbitMQ consumer [{}] was canceled. Recovery is not enabled. It will no longer receive messages",
                                 consumerTag);
-                        cancel();
+                        // without a wait for the messages being handled, which may need this thread
+                        stopConsuming();
+                        if (released) {
+                            drained.thenRun(() -> consumers.remove(RecoverableConsumerWrapper.this));
+                        }
                     }
                 }
 
@@ -964,7 +978,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                         if (discard && !autoAcknowledgment && !deliveredAgain) {
                             requeue(delivery);
                         } else if (!deliveredAgain) {
-                            settlement = deliverCallback.handle(getChannel(), delivery);
+                            settlement = deliverCallback.handle(getChannel(), publishing, delivery);
                         }
                     } finally {
                         if (settlement == null) {

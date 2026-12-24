@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -67,19 +68,45 @@ final class ListenerResults {
             Type[] arguments = supertype.getActualTypeArguments();
             Map<String, Argument<?>> declared = new HashMap<>();
             for (int i = 0; i < arguments.length; i++) {
-                Argument<?> argument = null;
-                if (arguments[i] instanceof Class<?> known) {
-                    argument = Argument.of(known);
-                } else if (arguments[i] instanceof TypeVariable<?> variable) {
-                    argument = variables.get(variable.getName());
-                }
+                Argument<?> argument = argument(arguments[i], type.getTypeParameters()[i].getName(), variables);
                 if (argument != null) {
-                    declared.put(type.getTypeParameters()[i].getName(), argument);
+                    declared.put(argument.getName(), argument);
                 }
             }
             variables = declared;
         }
         return variables.get("T");
+    }
+
+    /**
+     * @param type      A type argument
+     * @param name      The name of the type variable that it is for
+     * @param variables The type variables that it can mention
+     * @return The argument with its own type arguments, or {@code null} if it doesn't tell what it is
+     */
+    private static @Nullable Argument<?> argument(Type type, String name, Map<String, Argument<?>> variables) {
+        if (type instanceof Class<?> known) {
+            return Argument.of(known, name);
+        }
+        if (type instanceof WildcardType wildcard) {
+            return argument(wildcard.getUpperBounds()[0], name, variables);
+        }
+        if (type instanceof TypeVariable<?> variable) {
+            Argument<?> argument = variables.get(variable.getName());
+            return argument == null ? null : Argument.of(argument.getType(), name, argument.getTypeParameters());
+        }
+        if (type instanceof ParameterizedType parameterized) {
+            Class<?> raw = (Class<?>) parameterized.getRawType();
+            Type[] arguments = parameterized.getActualTypeArguments();
+            Argument<?>[] parameters = new Argument<?>[arguments.length];
+            for (int i = 0; i < arguments.length; i++) {
+                String parameter = raw.getTypeParameters()[i].getName();
+                Argument<?> argument = argument(arguments[i], parameter, variables);
+                parameters[i] = argument == null ? Argument.of(Object.class, parameter) : argument;
+            }
+            return Argument.of(raw, name, parameters);
+        }
+        return null;
     }
 
     private static @Nullable Type stageSupertype(Class<?> type) {
