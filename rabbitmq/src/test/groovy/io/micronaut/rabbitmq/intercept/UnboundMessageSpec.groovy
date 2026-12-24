@@ -20,6 +20,8 @@ import spock.lang.Specification
 import java.lang.reflect.Constructor
 import java.lang.reflect.Method
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.locks.Lock
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * A message that cannot be bound to the listener method is rejected, unless the broker acknowledged it as it delivered
@@ -71,9 +73,9 @@ class UnboundMessageSpec extends Specification {
     }
 
     private static void handle(Object handler, Channel channel, Delivery delivery) {
-        Method handle = handler.getClass().getDeclaredMethod('handle', Channel, Delivery)
+        Method handle = handler.getClass().getDeclaredMethod('handle', Channel, Lock, Delivery)
         handle.accessible = true
-        handle.invoke(handler, channel, delivery)
+        handle.invoke(handler, channel, new ReentrantLock(), delivery)
     }
 
     @Requires(property = 'spec.name', value = 'UnboundMessageSpec')
