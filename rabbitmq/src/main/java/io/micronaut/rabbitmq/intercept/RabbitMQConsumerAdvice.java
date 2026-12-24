@@ -29,6 +29,8 @@ import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.bind.BoundExecutable;
 import io.micronaut.core.bind.DefaultExecutableBinder;
 import io.micronaut.core.convert.ConversionService;
+import io.micronaut.core.type.Argument;
+import io.micronaut.core.type.ReturnType;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.inject.BeanDefinition;
 import io.micronaut.inject.ExecutableMethod;
@@ -44,6 +46,7 @@ import io.micronaut.rabbitmq.bind.RabbitBinderRegistry;
 import io.micronaut.rabbitmq.bind.RabbitConsumerState;
 import io.micronaut.rabbitmq.bind.RabbitMessageCloseable;
 import io.micronaut.rabbitmq.connect.ChannelPool;
+import io.micronaut.rabbitmq.connect.RabbitConnectionFactoryConfig;
 import io.micronaut.rabbitmq.connect.recovery.TemporarilyDownConnection;
 import io.micronaut.rabbitmq.connect.recovery.TemporarilyDownConnection.EventuallyUpListener;
 import io.micronaut.rabbitmq.connect.recovery.TemporarilyDownException;
@@ -61,8 +64,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,10 +75,13 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -163,6 +171,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
 
             ChannelPool channelPool = getChannelPool(method);
             ExecutorService executorService = getExecutorService(method);
+            Executor completionExecutor = executorService != null ? executorService : getConsumerExecutor(method);
 
             Map<String, Object> arguments = retrieveArguments(method);
             Object bean = getExecutableMethodBean(beanDefinition, method);
@@ -172,7 +181,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
             final EventuallyUpListener registerConsumersAndPublishEvent = c -> registerConsumers(numberOfConsumers, idx -> {
                 String consumerTag = methodTag + "[" + idx + "]";
                 LOG.debug("Registering a consumer to queue [{}] with client tag [{}]", queue, consumerTag);
-                return new RecoverableConsumerWrapper(queue, consumerTag, executorService,
+                return new RecoverableConsumerWrapper(queue, consumerTag, executorService, completionExecutor,
                         exclusive, arguments, channelPool, prefetch, deliverCallback, autoAcknowledgment);
             }, () -> startedEventPublisher.publishEvent(new RabbitConsumerStarted(bean, method.getMethodName(), queue)));
 
@@ -297,6 +306,21 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
     }
 
     /**
+     * Finds the executor that the connection runs its consumers with.
+     *
+     * @param method The listener method
+     * @return The executor, or one that starts a thread for each task if the connection is not a configured one
+     */
+    private Executor getConsumerExecutor(ExecutableMethod<?, ?> method) {
+        String connection = method.stringValue(RabbitConnection.class, "connection")
+                .orElse(RabbitConnection.DEFAULT_CONNECTION);
+        return beanContext.findBean(RabbitConnectionFactoryConfig.class, Qualifiers.byName(connection))
+                .flatMap(config -> beanContext.findBean(ExecutorService.class, Qualifiers.byName(config.getConsumerExecutor())))
+                .<Executor>map(executor -> executor)
+                .orElse(Thread::startVirtualThread);
+    }
+
+    /**
      * Cancels every consumer at once, so the broker stops delivering, and completes once all in-flight deliveries
      * have been handled. Channels are returned to their pool by {@link #close()}.
      *
@@ -359,17 +383,52 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
     }
 
     /**
-     * Callback interface to be notified when a message is delivered.
+     * What is left to do for a message once the stage of an asynchronous listener is complete.
      */
     @FunctionalInterface
+    private interface Settlement {
+        /**
+         * @param connectionLost Whether the connection the message was delivered on was lost meanwhile, so that the
+         *                       broker delivers a message again that is not acknowledged
+         */
+        void settle(boolean connectionLost);
+    }
+
+    /**
+     * The messages that wait for an asynchronous listener to be done with the one it handles.
+     */
+    private static final class WaitingMessages {
+        private final Deque<WaitingMessage> messages = new ArrayDeque<>();
+        private boolean handling;
+    }
+
+    /**
+     * A message that waits.
+     *
+     * @param consumer The consumer it was delivered to
+     * @param handle   Handles it
+     */
+    private record WaitingMessage(com.rabbitmq.client.Consumer consumer, Runnable handle) {
+    }
+
+    /**
+     * Callback interface to be notified when a message is delivered.
+     */
     private interface DeliverCallback {
         /**
          * Inspired by {@link com.rabbitmq.client.DeliverCallback#handle(String, Delivery)}.
          *
          * @param channel that is used to register the consumer for this callback
          * @param message the delivered message
+         * @return {@code null} once the message is handled, or for an asynchronous listener what is left to do when it
+         *         is done, which can block
          */
-        void handle(Channel channel, Delivery message);
+        @Nullable CompletableFuture<Settlement> handle(Channel channel, Delivery message);
+
+        /**
+         * @return Whether the listener is declared to be asynchronous
+         */
+        boolean isAsync();
     }
 
     /**
@@ -384,6 +443,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
         private final boolean reQueue;
         private final boolean skipAckActions;
         private final boolean brokerAutoAck;
+        private final @Nullable Argument<?> resultType;
         private final boolean isVoid;
         private final DefaultExecutableBinder<RabbitConsumerState> binder = new DefaultExecutableBinder<>();
 
@@ -401,25 +461,45 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
             this.reQueue = reQueue;
             this.skipAckActions = skipAckActions;
             this.brokerAutoAck = brokerAutoAck;
-            this.isVoid = method.getReturnType().isVoid();
+            ReturnType<?> returnType = method.getReturnType();
+            this.resultType = ListenerResults.resultType(returnType);
+            this.isVoid = returnType.isAsync() ? resultType != null && resultType.getType() == Void.class : returnType.isVoid();
         }
 
         @Override
-        public void handle(Channel channel, Delivery message) {
+        public boolean isAsync() {
+            return method.getReturnType().isAsync();
+        }
+
+        @Override
+        @SuppressWarnings("java:S1181") // Any failure of the listener is handled as the listener's
+        public @Nullable CompletableFuture<Settlement> handle(Channel channel, Delivery message) {
             final RabbitConsumerState state = new RabbitConsumerState(message.getEnvelope(),
                     message.getProperties(), message.getBody(), channel);
 
             BoundExecutable boundExecutable = bind(state);
-            try {
-                if (boundExecutable != null) {
-                    invoke(boundExecutable, channel, message, state);
-                } else if (!brokerAutoAck) {
+            if (boundExecutable == null) {
+                if (!brokerAutoAck) {
                     // a message the broker acknowledged as it delivered it is settled: rejecting it would close the channel
                     reject(state);
                 }
-            } catch (MessageAcknowledgementException e) {
-                handleException(new RabbitListenerException(e.getMessage(), e, bean, state));
+                return null;
             }
+            Object returnedValue = null;
+            Throwable failure = null;
+            try {
+                returnedValue = boundExecutable.invoke(bean);
+                if (isAsync() && returnedValue instanceof CompletionStage<?> stage) {
+                    CompletableFuture<Settlement> settlement = new CompletableFuture<>();
+                    stage.whenComplete((value, error) -> settlement.complete(
+                            connectionLost -> settle(channel, message, state, connectionLost, value, error instanceof CompletionException && error.getCause() != null ? error.getCause() : error)));
+                    return settlement;
+                }
+            } catch (Throwable e) {
+                failure = e;
+            }
+            settle(channel, message, state, false, returnedValue, failure);
+            return null;
         }
 
         /**
@@ -430,6 +510,8 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
         private void reject(RabbitConsumerState state) {
             try (RabbitMessageCloseable closeable = new RabbitMessageCloseable(state, false, reQueue)) {
                 closeable.withAcknowledgmentAction(AcknowledgmentAction.NACK);
+            } catch (MessageAcknowledgementException e) {
+                handleException(new RabbitListenerException(e.getMessage(), e, bean, state));
             }
         }
 
@@ -451,27 +533,35 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
         }
 
         /**
-         * Invokes the method, replies with its result and acknowledges the message, unless it is acknowledged
-         * otherwise. A failure is handled as the listener's, but for one to acknowledge the message.
+         * Replies with the result of the method and acknowledges the message, unless it is acknowledged otherwise. A
+         * failure of the method, or to reply, is handled as the listener's and rejects the message.
          *
-         * @param boundExecutable The method bound to the message
-         * @param channel         The channel the message was delivered on
-         * @param message         The message
-         * @param state           The message, as the method is bound to it
+         * @param channel       The channel the message was delivered on
+         * @param message       The message
+         * @param state         The message, as the method is bound to it
+         * @param connectionLost Whether the message was delivered on a connection that is lost
+         * @param returnedValue The result of the method
+         * @param failure       The failure of the method, if it failed
          */
-        @SuppressWarnings({"unchecked", "java:S1181"}) // Any failure of the listener is handled as the listener's
-        private void invoke(BoundExecutable boundExecutable, Channel channel, Delivery message, RabbitConsumerState state) {
+        @SuppressWarnings("java:S1181") // Any failure of the listener is handled as the listener's
+        private void settle(Channel channel, Delivery message, RabbitConsumerState state, boolean connectionLost,
+                            @Nullable Object returnedValue, @Nullable Throwable failure) {
             try (RabbitMessageCloseable closeable = new RabbitMessageCloseable(state, false, reQueue)
-                    .withAcknowledgmentAction(skipAckActions ? AcknowledgmentAction.NONE : AcknowledgmentAction.NACK)) {
-                Object returnedValue = boundExecutable.invoke(bean);
+                    .withAcknowledgmentAction(skipAckActions || connectionLost ? AcknowledgmentAction.NONE : AcknowledgmentAction.NACK)) {
+                if (failure != null) {
+                    throw failure;
+                }
+                if (!connectionLost || skipAckActions) {
+                    // otherwise the message is delivered again, and the reply to it is the one to send. One that the
+                    // method acknowledges itself may be acknowledged by now, and is then not delivered again
+                    reply(channel, message, state, returnedValue);
+                }
 
-                reply(channel, message, state, returnedValue);
-
-                if (!skipAckActions) {
+                if (!skipAckActions && !connectionLost) {
                     closeable.withAcknowledgmentAction(AcknowledgmentAction.ACK);
                 }
             } catch (MessageAcknowledgementException e) {
-                throw e;
+                handleException(new RabbitListenerException(e.getMessage(), e, bean, state));
             } catch (RabbitListenerException e) {
                 handleException(e);
             } catch (Throwable e) {
@@ -512,8 +602,9 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          * @return The body of the reply
          */
         private byte[] serialize(Object returnedValue, MutableBasicProperties replyProps, RabbitConsumerState state) {
+            Argument<?> replyType = resultType != null ? resultType : Argument.of(returnedValue.getClass());
             RabbitMessageSerDes serDes = serDesRegistry
-                    .findSerdes(method.getReturnType().asArgument())
+                    .findSerdes(replyType)
                     .map(RabbitMessageSerDes.class::cast)
                     .orElseThrow(() -> new RabbitListenerException(String.format(
                             "Could not find a serializer for the body argument of type [%s]",
@@ -549,13 +640,19 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
      */
     private class RecoverableConsumerWrapper {
         final String consumerTag;
-        private final ExecutorService executorService;
+        private final @Nullable ExecutorService executorService;
+        private final Executor completionExecutor;
         private final String queue;
         private final boolean exclusive;
         private final Map<String, Object> arguments;
         private final ChannelPool channelPool;
         private final Integer prefetch;
         private final DeliverCallback deliverCallback;
+        /**
+         * The messages that wait for an asynchronous listener, which the consumers of this wrapper share: one that replaces
+         * another doesn't have the listener called while it handles a message of the other.
+         */
+        private final @Nullable WaitingMessages asyncMessages;
         private final AtomicInteger handlingDeliveryCount = new AtomicInteger();
         private final CompletableFuture<Void> drained = new CompletableFuture<>();
         private final boolean autoAcknowledgment;
@@ -568,18 +665,20 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
          *
          * @throws IOException in case no channel is available or the registration of the consumer fails
          */
-        RecoverableConsumerWrapper(String queue, String consumerTag, ExecutorService executorService,
+        RecoverableConsumerWrapper(String queue, String consumerTag, @Nullable ExecutorService executorService, Executor completionExecutor,
                                    boolean exclusive, Map<String, Object> arguments, ChannelPool channelPool,
                                    Integer prefetch, DeliverCallback deliverCallback, boolean autoAcknowledgment)
                 throws IOException {
             this.queue = queue;
             this.consumerTag = consumerTag;
             this.executorService = executorService;
+            this.completionExecutor = completionExecutor;
             this.exclusive = exclusive;
             this.arguments = arguments;
             this.channelPool = channelPool;
             this.prefetch = prefetch;
             this.deliverCallback = deliverCallback;
+            this.asyncMessages = deliverCallback.isAsync() ? new WaitingMessages() : null;
             this.autoAcknowledgment = autoAcknowledgment;
 
             Channel channel = null;
@@ -634,7 +733,7 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                 return;
             }
 
-            Channel channel = consumer.getChannel();
+            com.rabbitmq.client.DefaultConsumer canceledConsumer = consumer;
             try {
                 while (handlingDeliveryCount.get() > 0) {
                     this.wait(500);
@@ -642,10 +741,25 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
-                consumer = null;
                 consumers.remove(this);
-                channelPool.returnChannel(channel);
+                if (release(canceledConsumer)) {
+                    channelPool.returnChannel(canceledConsumer.getChannel());
+                }
             }
+        }
+
+        /**
+         * Whoever lets go of a consumer returns its channel. The broker may cancel it while {@link #cancel()} waits.
+         *
+         * @param released The consumer
+         * @return Whether it was the consumer of this wrapper until now
+         */
+        private synchronized boolean release(com.rabbitmq.client.DefaultConsumer released) {
+            if (consumer != released) {
+                return false;
+            }
+            consumer = null;
+            return true;
         }
 
         private void performConsumerRecovery() {
@@ -683,6 +797,14 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
             setChannelPrefetch(prefetch, channel);
 
             com.rabbitmq.client.DefaultConsumer consumer = new com.rabbitmq.client.DefaultConsumer(channel) {
+
+                /** The messages delivered while an asynchronous listener handles one. It also guards the fields below. */
+                private final WaitingMessages waiting = asyncMessages != null ? asyncMessages : new WaitingMessages();
+                /** The messages that need the channel, to be acknowledged or replied to. */
+                private int outstanding;
+                private boolean returnChannel;
+                private int shutdowns;
+
                 /**
                  * The consumer was irregular terminated. This may be caused by a deleted or temporary unavailable
                  * queue.
@@ -694,15 +816,15 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                  */
                 @Override
                 public void handleCancel(String consumerTag) throws IOException {
-                    synchronized (RecoverableConsumerWrapper.this) {
-                        RecoverableConsumerWrapper.this.consumer = null;
-                        channelPool.returnChannel(getChannel());
+                    if (release(this)) {
+                        returnChannelWhenHandled();
                     }
 
                     if (channelPool.isTopologyRecoveryEnabled() && getChannel() instanceof RecoverableChannel) {
                         LOG.warn("The consumer [{}] subscription was canceled, a recovery will be tried.",
                                 consumerTag);
-                        performConsumerRecovery();
+                        // it retries until the queue is available, and the messages being handled may need this thread
+                        Thread.startVirtualThread(RecoverableConsumerWrapper.this::performConsumerRecovery);
                     } else {
                         LOG.warn("The RabbitMQ consumer [{}] was canceled. Recovery is not enabled. It will no longer receive messages",
                                 consumerTag);
@@ -723,6 +845,20 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                  */
                 @Override
                 public void handleShutdownSignal(String consumerTag, ShutdownSignalException sig) {
+                    // the broker delivers again what is not acknowledged, and the client can open this channel again
+                    int dropped = 0;
+                    synchronized (waiting) {
+                        shutdowns++;
+                        if (!autoAcknowledgment) {
+                            // not kept until the listener is done, as each time the broker delivers them again adds as many
+                            int waited = waiting.messages.size();
+                            waiting.messages.removeIf(message -> message.consumer() == this);
+                            dropped = waited - waiting.messages.size();
+                        }
+                    }
+                    for (int i = 0; i < dropped; i++) {
+                        handled();
+                    }
                     if (getChannel() instanceof RecoverableChannel && sig.isHardError()) {
                         // The RabbitMQ client automatic recovery is only triggered by connection errors.
                         // The consumer will be recovered by the client, so no additional handling here.
@@ -731,15 +867,20 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                     } else if (channelPool.isTopologyRecoveryEnabled() && getChannel() instanceof RecoverableChannel) {
                         LOG.info("The channel of this consumer was terminated. Automatic recovery attempt is underway for consumer [{}]",
                                 consumerTag, sig);
-                        synchronized (RecoverableConsumerWrapper.this) {
-                            RecoverableConsumerWrapper.this.consumer = null;
+                        if (release(this)) {
                             channelPool.returnChannel(getChannel());
                         }
-                        performConsumerRecovery();
+                        // it retries until the queue is available, and the messages being handled may need this thread
+                        Thread.startVirtualThread(RecoverableConsumerWrapper.this::performConsumerRecovery);
                     } else {
                         LOG.error("The channel was closed. Recovery is not enabled. The consumer [{}] will no longer receive messages",
                                 consumerTag, sig);
-                        cancel();
+                        // without a wait for the messages being handled, which may need this thread
+                        stopConsuming();
+                        if (release(this)) {
+                            drained.thenRun(() -> consumers.remove(RecoverableConsumerWrapper.this));
+                            returnChannelWhenHandled();
+                        }
                     }
                 }
 
@@ -757,19 +898,131 @@ public class RabbitMQConsumerAdvice implements ExecutableMethodProcessor<Queue>,
                         deliveryHandled();
                         return;
                     }
+                    Delivery delivery = new Delivery(envelope, properties, body);
+                    int deliveredAfter;
+                    synchronized (waiting) {
+                        outstanding++;
+                        deliveredAfter = shutdowns;
+                        if (executorService == null) {
+                            if (waiting.handling) {
+                                // with the consumer canceled meanwhile, it is as one that is delivered then
+                                waiting.messages.add(new WaitingMessage(this, () -> handle(delivery, deliveredAfter, canceled, this::handleNext)));
+                                return;
+                            }
+                            waiting.handling = true;
+                        }
+                    }
                     if (executorService != null) {
-                        executorService.submit(() -> callbackHandle(envelope, properties, body));
+                        try {
+                            executorService.submit(() -> handle(delivery, deliveredAfter, false, () -> { }));
+                        } catch (RejectedExecutionException e) {
+                            // nothing handles the message, which the client is told and closes the channel for
+                            handled();
+                            throw e;
+                        }
                     } else {
-                        callbackHandle(envelope, properties, body);
+                        handle(delivery, deliveredAfter, false, this::handleNext);
                     }
                 }
 
-                private void callbackHandle(Envelope envelope, AMQP.BasicProperties properties, byte[] body) {
-                    try {
-                        deliverCallback.handle(getChannel(), new Delivery(envelope, properties, body));
-                    } finally {
-                        deliveryHandled();
+                /**
+                 * Handles the next message that waits for an asynchronous listener to be done with the one before. Each
+                 * is handled in a task of its own, so that other consumers get their turn.
+                 */
+                private void handleNext() {
+                    Runnable next;
+                    synchronized (waiting) {
+                        WaitingMessage message = waiting.messages.poll();
+                        if (message == null) {
+                            waiting.handling = false;
+                            return;
+                        }
+                        next = message.handle();
                     }
+                    try {
+                        completionExecutor.execute(next);
+                    } catch (RejectedExecutionException e) {
+                        // the application stops, and waits for the messages that are being handled
+                        Thread.startVirtualThread(next);
+                    }
+                }
+
+                /**
+                 * Handles a message, without a thread that waits if the listener is asynchronous: the listener may itself
+                 * wait for a message, such as a reply, that needs a thread of the consumers.
+                 *
+                 * @param delivery       The message
+                 * @param deliveredAfter The number of shutdowns of the channel before the message was delivered
+                 * @param discard        Whether the message is to be left to another consumer
+                 * @param after          What to do once the message is handled
+                 */
+                private void handle(Delivery delivery, int deliveredAfter, boolean discard, Runnable after) {
+                    CompletableFuture<Settlement> settlement = null;
+                    try {
+                        // the broker does not deliver again what it acknowledged as it delivered it
+                        boolean deliveredAgain = !autoAcknowledgment && (!getChannel().isOpen() || shutdowns() != deliveredAfter);
+                        if (discard && !autoAcknowledgment && !deliveredAgain) {
+                            requeue(delivery);
+                        } else if (!deliveredAgain) {
+                            settlement = deliverCallback.handle(getChannel(), delivery);
+                        }
+                    } finally {
+                        if (settlement == null) {
+                            handled();
+                            after.run();
+                        }
+                    }
+                    if (settlement != null) {
+                        // not on a thread of the consumers: the application may have few, and a listener may hold them
+                        settlement.thenAccept(message -> Thread.startVirtualThread(() -> {
+                            try {
+                                // the channel can be closed already where its consumer is yet to be told
+                                message.settle(!getChannel().isOpen() || shutdowns() != deliveredAfter);
+                            } finally {
+                                handled();
+                                after.run();
+                            }
+                        }));
+                    }
+                }
+
+                private void requeue(Delivery delivery) {
+                    try {
+                        getChannel().basicNack(delivery.getEnvelope().getDeliveryTag(), false, true);
+                    } catch (IOException | AlreadyClosedException e) {
+                        LOG.debug("The consumer [{}] is canceled, and a message could not be requeued. The broker does so as the channel is closed.", consumerTag, e);
+                    }
+                }
+
+                private int shutdowns() {
+                    synchronized (waiting) {
+                        return shutdowns;
+                    }
+                }
+
+                private void handled() {
+                    boolean last;
+                    synchronized (waiting) {
+                        outstanding--;
+                        last = returnChannel && outstanding == 0;
+                    }
+                    if (last) {
+                        channelPool.returnChannel(getChannel());
+                    }
+                    deliveryHandled();
+                }
+
+                /**
+                 * Returns the channel once no message needs it any more, as others can use it from then on.
+                 */
+                private void returnChannelWhenHandled() {
+                    synchronized (waiting) {
+                        returnChannel = true;
+                        if (outstanding > 0) {
+                            return;
+                        }
+                    }
+                    channelPool.returnChannel(getChannel());
                 }
             };
 

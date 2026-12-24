@@ -4,3 +4,13 @@ All methods that consume messages from RabbitMQ must meet the following conditio
 * The method must be annotated with ann:configuration.rabbitmq.annotation.Queue[].
 
 NOTE: In order for all of the functionality to work as designed in this guide your classes must be compiled with the parameters flag set to `true`. If your application was created with the Micronaut CLI, then that has already been configured for you.
+
+== Asynchronous Methods
+
+A method can return a `CompletionStage`, such as a `CompletableFuture`. The message is acknowledged, and the next one passed to the method, once the stage is complete. What the stage completes with is the result of the method, and a stage that fails is handled as an exception that the method throws, so the message is rejected. No thread is held until then, so the method can also wait for the reply of an RPC call.
+
+The messages that arrive meanwhile are kept in memory. Set `prefetch` on ann:configuration.rabbitmq.annotation.Queue[] to limit how many the broker sends. The broker ignores that limit for a listener with `autoAcknowledgment = true`, so such a listener should not be slower than its messages arrive.
+
+NOTE: A listener with an `executor` of its own handles several messages at a time, for an asynchronous method as many as `prefetch` allows. Set `prefetch` to 1 to handle them one after the other.
+
+To go on with the next message without waiting, return `void`.
