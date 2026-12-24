@@ -10,3 +10,6 @@ NOTE: If the reply publish fails for any reason, the original message will be re
 
 IMPORTANT: RPC consumer methods must never return a reactive type. Because the resulting publish needs to occur on the same thread and only a single item can be emitted, there is no value in doing so.
 
+[.lang-typescript]
+IMPORTANT: An RPC consumer method must not be `async` either: no response is sent for a `Promise`.
+

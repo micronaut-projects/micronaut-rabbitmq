@@ -21,4 +21,9 @@ snippet::io.micronaut.rabbitmq.docs.parameters.MyReturnListener[tags="imports,cl
 A Python class cannot extend the `ChannelInitializer` Java class, so the Python example implements the api:configuration.rabbitmq.connect.ChannelPoolInitializer[] interface instead.
 ****
 
+[.lang-typescript]
+****
+The TypeScript example implements the api:configuration.rabbitmq.connect.ChannelPoolInitializer[] interface instead of extending `ChannelInitializer`.
+****
+
 TIP: You can find more details about this mechanism https://www.rabbitmq.com/publishers.html#unroutable[here].

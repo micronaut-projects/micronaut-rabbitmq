@@ -1,0 +1,21 @@
+plugins {
+    id 'io.micronaut.build.internal.rabbitmq-base'
+    id 'io.micronaut.build.internal.typescript'
+}
+
+dependencies {
+    typescriptCompiler mnSerde.micronaut.serde.processor
+
+    // The Java helper in src/test/java (io.micronaut.rabbitmq.docs.RabbitMQTestConfigurer) is processed by javac
+    testAnnotationProcessor platform(mn.micronaut.core.bom)
+    testAnnotationProcessor mn.micronaut.inject.java
+
+    testImplementation "io.micronaut:micronaut-context-typescript"
+    testImplementation projects.testSuiteUtils
+    testImplementation projects.micronautRabbitmq
+    testImplementation mnSerde.micronaut.serde.support
+    testImplementation mnSerde.micronaut.serde.jackson
+    testImplementation mnTest.micronaut.test.junit5
+    testRuntimeOnly mnTest.junit.jupiter.engine
+    testRuntimeOnly mnTest.junit.platform.launcher
+}
