@@ -37,7 +37,7 @@ micronaut:
 ----
 
 [.lang-typescript]
-NOTE: The code of a TypeScript listener runs on an event loop, whatever the executor is. The thread of the executor waits until the method returns.
+NOTE: The code of a TypeScript listener runs on an event loop, whatever the executor of the queue is, and the thread of that executor waits until the method returns. A method annotated with `@ExecuteOn` runs on a thread of the executor named there instead, where it may block.
 
 NOTE: Due to the way the RabbitMQ Java client works, the initial callback for all consumers is still the thread pool configured in the connection (by default "consumer"), however the work is immediately shifted to the requested thread pool. The `executor` option is also available to be set on the ann:configuration.rabbitmq.annotation.RabbitListener[] annotation.
 

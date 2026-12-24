@@ -3,6 +3,7 @@ import { MicronautTest } from "java:io.micronaut.test.extensions.junit5.annotati
 import { Inject } from "java:jakarta.inject";
 import { Assertions, Test } from "java:org.junit.jupiter.api";
 import { eventually } from "../Eventually";
+import { Animal } from "./Animal";
 import { AnimalClient } from "./AnimalClient";
 import { Cat } from "./Cat";
 import { Snake } from "./Snake";
@@ -25,8 +26,18 @@ export class CustomExchangeSpec {
 
         await eventually(() => animalListener.receivedAnimals.length === 4);
         Assertions.assertEquals(
-            "Buttercup,Monty the Python,Mr. Bigglesworth,Whiskers",
-            animalListener.receivedAnimals.map(animal => animal.name).sort().join()
+            "Buttercup venomous=false,Monty the Python venomous=true,Mr. Bigglesworth lives=8,Whiskers lives=9",
+            animalListener.receivedAnimals.map(animal => this.describe(animal)).sort().join()
         );
+    }
+
+    private describe(animal: Animal): string {
+        if (animal instanceof Cat) {
+            return `${animal.name} lives=${animal.lives}`;
+        }
+        if (animal instanceof Snake) {
+            return `${animal.name} venomous=${animal.venomous}`;
+        }
+        return animal.name;
     }
 }
