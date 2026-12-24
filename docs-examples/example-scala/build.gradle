@@ -1,0 +1,30 @@
+plugins {
+    id 'io.micronaut.build.internal.rabbitmq-examples'
+    id 'scala'
+}
+
+def scalaVersion = libs.versions.scala.get()
+
+dependencies {
+    // The compiler plugin does the work of the annotation processor. It is published once per full Scala version.
+    scalaCompilerPlugins "io.micronaut.scala:micronaut-inject-scala_${scalaVersion}:${libs.versions.micronaut.scala.get()}"
+    // The compiler plugin loads type element visitors from the compile classpath, not from an annotation processor path
+    testCompileOnly mnSerde.micronaut.serde.processor
+
+    testImplementation libs.scala3.library
+    testRuntimeOnly libs.micronaut.runtime.scala
+}
+
+// The processor needs its runtime dependencies on the compile classpath
+configurations.named('testCompileClasspath') {
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
+    }
+}
+
+tasks.withType(ScalaCompile).configureEach {
+    // Without this Gradle asks for Java 8 bytecode, which Scala 3.9 rejects
+    scalaCompileOptions.additionalParameters.add('-release:25')
+    scalaCompileOptions.forkOptions.jvmArgs.add('--add-modules=java.compiler')
+}

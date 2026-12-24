@@ -24,6 +24,7 @@ include 'docs-examples:example-groovy'
 include 'docs-examples:example-java'
 include 'docs-examples:example-kotlin'
 include 'docs-examples:example-python'
+include 'docs-examples:example-scala'
 
 enableFeaturePreview 'TYPESAFE_PROJECT_ACCESSORS'
 
