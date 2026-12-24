@@ -7,7 +7,7 @@ import io.micronaut.rabbitmq.bind.RabbitConsumerState
 import io.micronaut.rabbitmq.docs.RabbitMQTest
 import io.micronaut.rabbitmq.serdes.RabbitMessageSerDesRegistry
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.{assertEquals, assertTrue}
 import org.junit.jupiter.api.{Test, TestInstance}
 
 @MicronautTest
@@ -29,7 +29,7 @@ class ProductInfoSerDesSpec extends RabbitMQTest:
 
     val messages = takeMessages(connection, "product", 3)
     assertEquals(
-      Set("small|10|true", "medium|20|true", "null|30|false"),
+      Set("10|true|small", "20|true|medium", "30|false"),
       messages.map(message => String(message.getBody)).toSet
     )
 
@@ -42,3 +42,17 @@ class ProductInfoSerDesSpec extends RabbitMQTest:
       Set(ProductInfo(Some("small"), 10L, true), ProductInfo(Some("medium"), 20L, true), ProductInfo(None, 30L, false)),
       received.toSet
     )
+
+  @Test
+  def testOnlyTheProductTypeUsesTheCustomSerDes(serDesRegistry: RabbitMessageSerDesRegistry, serDes: ProductInfoSerDes): Unit =
+    assertTrue(serDesRegistry.findSerdes(Argument.of(classOf[Object])).filter(_ == serDes).isEmpty)
+
+  @Test
+  def testSizesAreKeptAsTheyAre(serDes: ProductInfoSerDes): Unit =
+    for size <- List(None, Some(""), Some("null"), Some("a|b")) do
+      val productInfo = ProductInfo(size, 10L, true)
+      val body = serDes.serialize(productInfo, null)
+      assertEquals(
+        productInfo,
+        serDes.deserialize(RabbitConsumerState(null, null, body, null), Argument.of(classOf[ProductInfo]))
+      )

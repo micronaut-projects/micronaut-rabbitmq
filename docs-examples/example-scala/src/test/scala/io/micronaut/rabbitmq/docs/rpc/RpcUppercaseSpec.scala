@@ -5,7 +5,7 @@ import io.micronaut.context.annotation.Property
 import io.micronaut.rabbitmq.docs.RabbitMQTest
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.{Test, TestInstance}
+import org.junit.jupiter.api.{Test, TestInstance, Timeout}
 import reactor.core.publisher.Mono
 
 import scala.util.Using
@@ -16,6 +16,7 @@ import scala.util.Using
 class RpcUppercaseSpec extends RabbitMQTest:
 
   @Test
+  @Timeout(60)
   def testProductClient(productClient: ProductClient, connection: Connection): Unit =
     Using.resource(connection.createChannel()) { channel =>
       val reply: DeliverCallback = (_, message) =>
