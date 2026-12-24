@@ -7,8 +7,10 @@ import io.micronaut.rabbitmq.bind.RabbitConsumerState
 import io.micronaut.rabbitmq.docs.RabbitMQTest
 import io.micronaut.rabbitmq.serdes.RabbitMessageSerDesRegistry
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
-import org.junit.jupiter.api.Assertions.{assertEquals, assertTrue}
+import org.junit.jupiter.api.Assertions.{assertEquals, assertThrows, assertTrue}
 import org.junit.jupiter.api.{Test, TestInstance}
+
+import java.nio.charset.StandardCharsets.UTF_8
 
 @MicronautTest
 @Property(name = "spec.name", value = "ProductInfoSerDesSpec")
@@ -29,7 +31,7 @@ class ProductInfoSerDesSpec extends RabbitMQTest:
 
     val messages = takeMessages(connection, "product", 3)
     assertEquals(
-      Set("10|true|small", "20|true|medium", "30|false"),
+      Set("small|10|true", "medium|20|true", "null|30|false"),
       messages.map(message => String(message.getBody)).toSet
     )
 
@@ -48,11 +50,17 @@ class ProductInfoSerDesSpec extends RabbitMQTest:
     assertTrue(serDesRegistry.findSerdes(Argument.of(classOf[Object])).filter(_ == serDes).isEmpty)
 
   @Test
-  def testSizesAreKeptAsTheyAre(serDes: ProductInfoSerDes): Unit =
-    for size <- List(None, Some(""), Some("null"), Some("a|b")) do
+  def testUsesTheFormatOfTheOtherLanguages(serDes: ProductInfoSerDes): Unit =
+    val bodies = Map("small|10|true" -> Some("small"), "null|10|true" -> None, "|10|true" -> Some(""))
+    for (body, size) <- bodies do
       val productInfo = ProductInfo(size, 10L, true)
-      val body = serDes.serialize(productInfo, null)
+      assertEquals(body, String(serDes.serialize(productInfo, null), UTF_8))
       assertEquals(
         productInfo,
-        serDes.deserialize(RabbitConsumerState(null, null, body, null), Argument.of(classOf[ProductInfo]))
+        serDes.deserialize(RabbitConsumerState(null, null, body.getBytes(UTF_8), null), Argument.of(classOf[ProductInfo]))
       )
+
+  @Test
+  def testRejectsSizesTheFormatCannotRepresent(serDes: ProductInfoSerDes): Unit =
+    for size <- List("null", "a|b") do
+      assertThrows(classOf[IllegalArgumentException], () => serDes.serialize(ProductInfo(Some(size), 10L, true), null))
