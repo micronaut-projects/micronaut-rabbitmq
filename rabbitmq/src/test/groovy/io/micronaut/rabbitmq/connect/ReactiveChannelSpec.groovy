@@ -3,15 +3,18 @@ package io.micronaut.rabbitmq.connect
 import com.rabbitmq.client.AMQP
 import com.rabbitmq.client.Channel
 import com.rabbitmq.client.Envelope
+import io.micronaut.inject.qualifiers.Qualifiers
 import io.micronaut.rabbitmq.AbstractRabbitMQTest
 import io.micronaut.rabbitmq.intercept.DefaultConsumer
 import io.micronaut.rabbitmq.reactive.RabbitPublishState
 import io.micronaut.rabbitmq.reactive.ReactorReactivePublisher
+import io.micronaut.scheduling.TaskExecutors
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import spock.lang.Stepwise
 
 import java.time.Duration
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
 @Stepwise
@@ -44,7 +47,7 @@ class ReactiveChannelSpec extends AbstractRabbitMQTest {
             }
         })
 
-        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig())
+        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.IO)))
         List<Mono> monos = ["abc", "def", "ghi", "jkl"].collect {
             Mono.from(reactiveChannel.publish(new RabbitPublishState("", "abc", false, new AMQP.BasicProperties.Builder().build(), it.bytes)))
         }
@@ -77,7 +80,7 @@ class ReactiveChannelSpec extends AbstractRabbitMQTest {
                 messageCount.incrementAndGet()
             }
         })
-        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig())
+        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.IO)))
 
         when:
         reactiveChannel
@@ -109,7 +112,7 @@ class ReactiveChannelSpec extends AbstractRabbitMQTest {
 
         ChannelPool channelPool = applicationContext.getBean(ChannelPool)
         AtomicInteger integer = new AtomicInteger(75)
-        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig())
+        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.IO)))
         AtomicInteger messageCount = new AtomicInteger()
         Channel consumeChannel = channelPool.channel
 

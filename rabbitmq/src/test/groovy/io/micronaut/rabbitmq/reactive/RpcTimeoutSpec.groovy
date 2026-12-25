@@ -11,10 +11,16 @@ import spock.lang.Specification
 
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 class RpcTimeoutSpec extends Specification {
+
+    // runs the cleanup on the thread that triggers it, so it is done when the call fails
+    Executor sameThread = { Runnable task -> task.run() } as Executor
 
     void "test RPC call times out when no reply arrives"() {
         given: "a channel that never delivers a reply"
@@ -24,7 +30,7 @@ class RpcTimeoutSpec extends Specification {
         }
         SingleRabbitConnectionFactoryConfig config = new SingleRabbitConnectionFactoryConfig()
         config.rpc.timeout = Duration.ofMillis(100)
-        ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, config)
+        ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, config, sameThread)
         AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder()
                 .replyTo("amq.rabbitmq.reply-to")
                 .build()
@@ -52,7 +58,7 @@ class RpcTimeoutSpec extends Specification {
         }
         SingleRabbitConnectionFactoryConfig config = new SingleRabbitConnectionFactoryConfig()
         config.rpc.timeout = Duration.ofMillis(100)
-        ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, config)
+        ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, config, sameThread)
         AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder()
                 .replyTo("amq.rabbitmq.reply-to")
                 .build()
@@ -69,6 +75,56 @@ class RpcTimeoutSpec extends Specification {
         1 * pool.returnChannel(channel)
     }
 
+    void "test RPC timeout reaches the caller while basicCancel waits for the broker"() {
+        given: "a basicCancel that waits until the broker answers"
+        List<String> events = Collections.synchronizedList([])
+        CountDownLatch cancelling = new CountDownLatch(1)
+        CountDownLatch brokerAnswers = new CountDownLatch(1)
+        CountDownLatch returned = new CountDownLatch(1)
+        Channel channel = Mock() {
+            basicConsume("amq.rabbitmq.reply-to", true, _) >> "amq.ctag-reply"
+            basicCancel("amq.ctag-reply") >> {
+                cancelling.countDown()
+                assert brokerAnswers.await(10, TimeUnit.SECONDS)
+                events << "basicCancel"
+            }
+        }
+        ChannelPool pool = Mock() {
+            getChannel() >> channel
+            returnChannel(channel) >> {
+                events << "returnChannel"
+                returned.countDown()
+            }
+        }
+        ExecutorService executor = Executors.newSingleThreadExecutor()
+        SingleRabbitConnectionFactoryConfig config = new SingleRabbitConnectionFactoryConfig()
+        config.rpc.timeout = Duration.ofMillis(100)
+        ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, config, executor)
+        AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder()
+                .replyTo("amq.rabbitmq.reply-to")
+                .build()
+        RabbitPublishState publishState = new RabbitPublishState("", "rpc", false, properties, "hello".bytes)
+
+        when: "the RPC timeout fires"
+        publisher.publishAndReply(publishState).blockFirst(Duration.ofSeconds(5))
+
+        then: "the caller gets the timeout while basicCancel still waits"
+        RuntimeException e = thrown()
+        Exceptions.unwrap(e) instanceof TimeoutException
+        cancelling.await(10, TimeUnit.SECONDS)
+        events.isEmpty()
+
+        when: "the broker answers"
+        brokerAnswers.countDown()
+
+        then: "the channel goes back to the pool only after basicCancel"
+        returned.await(10, TimeUnit.SECONDS)
+        events == ["basicCancel", "returnChannel"]
+
+        cleanup:
+        executor.shutdown()
+    }
+
     void "test channel acquired after the RPC timeout goes back to the pool"() {
         given: "a pool that hands out the channel only after the RPC timeout fired"
         Channel channel = Mock()
@@ -81,7 +137,7 @@ class RpcTimeoutSpec extends Specification {
         }
         SingleRabbitConnectionFactoryConfig config = new SingleRabbitConnectionFactoryConfig()
         config.rpc.timeout = Duration.ofMillis(100)
-        ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, config)
+        ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, config, sameThread)
         AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder()
                 .replyTo("amq.rabbitmq.reply-to")
                 .build()

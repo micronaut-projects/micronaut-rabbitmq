@@ -11,6 +11,7 @@ import reactor.core.publisher.BaseSubscriber
 import spock.lang.Specification
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -19,14 +20,16 @@ class RpcCancellationSpec extends Specification {
     List<String> events = Collections.synchronizedList([])
     Channel channel = Mock()
     ChannelPool pool = Mock()
-    ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, new SingleRabbitConnectionFactoryConfig())
+    // runs the cleanup on the thread that triggers it, so it is done once that test thread ends
+    Executor sameThread = { Runnable task -> task.run() } as Executor
+    ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, new SingleRabbitConnectionFactoryConfig(), sameThread)
     BaseSubscriber<RabbitConsumerState> subscriber = new BaseSubscriber<RabbitConsumerState>() {}
 
     void setup() {
         pool.returnChannel(channel) >> { events << "returnChannel" }
     }
 
-    void "test cancelling while basicConsume waits for the broker returns the channel only after the setup"() {
+    void "test cancelling while basicConsume waits for the broker returns the channel without publishing"() {
         given: "a basicConsume that blocks until the broker answers"
         CountDownLatch consuming = new CountDownLatch(1)
         CountDownLatch brokerAnswers = new CountDownLatch(1)
@@ -51,8 +54,8 @@ class RpcCancellationSpec extends Specification {
         brokerAnswers.countDown()
         setupThread.join(10000)
 
-        then: "the setup ends, the reply consumer is cancelled, and only then the channel goes back to the pool"
-        events == ["basicConsume returned", "basicPublish", "basicCancel", "returnChannel"]
+        then: "the request is not sent, the reply consumer is cancelled, and only then the channel goes back to the pool"
+        events == ["basicConsume returned", "basicCancel", "returnChannel"]
     }
 
     void "test a #second while the #first is inside basicCancel returns the channel only after basicCancel"() {

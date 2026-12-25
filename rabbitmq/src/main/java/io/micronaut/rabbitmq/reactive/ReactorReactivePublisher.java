@@ -30,6 +30,8 @@ import io.micronaut.rabbitmq.connect.ChannelPool;
 import io.micronaut.rabbitmq.connect.RabbitConnectionFactoryConfig;
 import io.micronaut.rabbitmq.exception.RabbitClientException;
 import io.micronaut.rabbitmq.intercept.DefaultConsumer;
+import io.micronaut.scheduling.TaskExecutors;
+import jakarta.inject.Named;
 import reactor.core.Disposable;
 import reactor.core.Disposables;
 import reactor.core.publisher.Flux;
@@ -39,6 +41,7 @@ import reactor.core.publisher.MonoSink;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -59,17 +62,21 @@ public class ReactorReactivePublisher implements ReactivePublisher {
 
     private final ChannelPool channelPool;
     private final RabbitConnectionFactoryConfig config;
+    private final Executor executor;
 
     /**
      * Default constructor.
      *
      * @param channelPool The channel pool to retrieve channels
      * @param config      Any configuration used in building the publishers
+     * @param executor    The executor to clean up cancelled RPC calls on
      */
     public ReactorReactivePublisher(@Parameter ChannelPool channelPool,
-                                    @Parameter RabbitConnectionFactoryConfig config) {
+                                    @Parameter RabbitConnectionFactoryConfig config,
+                                    @Named(TaskExecutors.IO) Executor executor) {
         this.channelPool = channelPool;
         this.config = config;
+        this.executor = executor;
     }
 
     @Override
@@ -168,12 +175,16 @@ public class ReactorReactivePublisher implements ReactivePublisher {
             Disposable.Swap listener = Disposables.swap();
             // RabbitMQ allows one direct reply-to consumer per channel. So after a cancel, e.g. by the RPC timeout,
             // the channel goes back to the pool only once the setup below is done with it and the reply consumer
-            // is cancelled. Whichever of the setup and the cancel ends last does that.
-            AtomicInteger setupAndCancelLeft = new AtomicInteger(2);
+            // is cancelled. Whichever of the setup and the cancel ends last does that, on the executor, because
+            // basicCancel waits for the broker and the RPC timeout signals the caller only after the cancel returns.
+            int setupAndCancel = 2;
+            AtomicInteger setupAndCancelLeft = new AtomicInteger(setupAndCancel);
             Runnable cleanupAfterCancel = () -> {
                 if (setupAndCancelLeft.decrementAndGet() == 0) {
-                    listener.dispose();
-                    returnChannel.run();
+                    executor.execute(() -> {
+                        listener.dispose();
+                        returnChannel.run();
+                    });
                 }
             };
             subscriber.onCancel(cleanupAfterCancel::run);
@@ -182,13 +193,17 @@ public class ReactorReactivePublisher implements ReactivePublisher {
                 AMQP.BasicProperties properties = publishState.getProperties().builder().correlationId(correlationId).build();
                 listener.update(createConsumer(channel, publishState, correlationId, subscriber));
 
-                channel.basicPublish(
-                        publishState.getExchange(),
-                        publishState.getRoutingKey(),
-                        publishState.getMandatory(),
-                        properties,
-                        publishState.getBody()
-                );
+                // A caller cancelled during basicConsume, e.g. by the RPC timeout, may retry, so its request must
+                // not reach the server.
+                if (setupAndCancelLeft.get() == setupAndCancel) {
+                    channel.basicPublish(
+                            publishState.getExchange(),
+                            publishState.getRoutingKey(),
+                            publishState.getMandatory(),
+                            properties,
+                            publishState.getBody()
+                    );
+                }
             } catch (IOException e) {
                 listener.dispose();
                 subscriber.error(new MessagingClientException("Failed to publish the message", e));
