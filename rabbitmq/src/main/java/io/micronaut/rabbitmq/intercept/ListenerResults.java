@@ -42,6 +42,7 @@ final class ListenerResults {
      * @return The type of its result, which for an asynchronous one is what the stage completes with, or {@code null}
      * if the return type doesn't tell
      */
+    @SuppressWarnings("java:S1452")
     static @Nullable Argument<?> resultType(ReturnType<?> returnType) {
         return returnType.isAsync() ? completesWith(returnType) : returnType.asArgument();
     }
