@@ -42,6 +42,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -179,12 +180,19 @@ public class ReactorReactivePublisher implements ReactivePublisher {
             // basicCancel waits for the broker and the RPC timeout signals the caller only after the cancel returns.
             int setupAndCancel = 2;
             AtomicInteger setupAndCancelLeft = new AtomicInteger(setupAndCancel);
+            Runnable cleanup = () -> {
+                listener.dispose();
+                returnChannel.run();
+            };
             Runnable cleanupAfterCancel = () -> {
                 if (setupAndCancelLeft.decrementAndGet() == 0) {
-                    executor.execute(() -> {
-                        listener.dispose();
-                        returnChannel.run();
-                    });
+                    try {
+                        executor.execute(cleanup);
+                    } catch (RejectedExecutionException e) {
+                        // the executor is shut down while the application stops, and nothing else would cancel
+                        // the reply consumer or return the channel
+                        cleanup.run();
+                    }
                 }
             };
             subscriber.onCancel(cleanupAfterCancel::run);

@@ -125,6 +125,35 @@ class RpcTimeoutSpec extends Specification {
         executor.shutdown()
     }
 
+    void "test RPC call times out when the executor is shut down"() {
+        given: "an executor that rejects the cleanup, as while the application stops"
+        Channel channel = Mock()
+        ChannelPool pool = Mock() {
+            getChannel() >> channel
+        }
+        ExecutorService executor = Executors.newSingleThreadExecutor()
+        executor.shutdown()
+        SingleRabbitConnectionFactoryConfig config = new SingleRabbitConnectionFactoryConfig()
+        config.rpc.timeout = Duration.ofMillis(100)
+        ReactorReactivePublisher publisher = new ReactorReactivePublisher(pool, config, executor)
+        AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder()
+                .replyTo("amq.rabbitmq.reply-to")
+                .build()
+        RabbitPublishState publishState = new RabbitPublishState("", "rpc", false, properties, "hello".bytes)
+
+        when: "the RPC timeout fires"
+        publisher.publishAndReply(publishState).blockFirst(Duration.ofSeconds(5))
+
+        then: "the caller still gets the timeout and the reply consumer is cancelled"
+        RuntimeException e = thrown()
+        Exceptions.unwrap(e) instanceof TimeoutException
+        1 * channel.basicConsume("amq.rabbitmq.reply-to", true, _) >> "amq.ctag-reply"
+        1 * channel.basicCancel("amq.ctag-reply")
+
+        then: "and only then the channel goes back to the pool"
+        1 * pool.returnChannel(channel)
+    }
+
     void "test channel acquired after the RPC timeout goes back to the pool"() {
         given: "a pool that hands out the channel only after the RPC timeout fired"
         Channel channel = Mock()
