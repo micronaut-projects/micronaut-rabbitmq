@@ -6,8 +6,17 @@ For example:
 
 snippet::io.micronaut.rabbitmq.docs.publisher.acknowledge.ProductClient[tags="imports,clazz", project-base="docs-examples/example"]
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
+--
 <1> A `Publisher` can be returned. Any other reactive streams implementation type can also be returned given the required relevant dependency is in place
 <2> Java futures can also be returned
+--
+
+[.lang-typescript]
+--
+<1> An `AsyncIterable` is the reactive type of TypeScript. The message is published when it is read with `for await`, which ends without a value once the broker has acknowledged the message
+<2> A `Promise` can also be returned. The message is published at once, and `await` waits for the acknowledgement
+--
 
 NOTE: RxJava 1 is not supported. Publisher acknowledgements will be executed on the IO thread pool.
 

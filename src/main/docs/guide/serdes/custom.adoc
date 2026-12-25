@@ -11,4 +11,6 @@ snippet::io.micronaut.rabbitmq.docs.serdes.ProductInfoSerDes[tags="imports,clazz
 <5> The serialize method takes the `ProductInfo` and returns the bytes to publish. A mutable version of the properties is also provided so properties such as the content type can be set before publishing.
 <6> The supports method ensures only the correct body types are processed by this ser-des
 
+NOTE: The format is kept simple for this example: a size must not contain the separator `|`, and the text `null` stands for no size.
+
 TIP: Because the `getOrder` method was not overridden, the default order of 0 is used. All default ser-des have a lower precedent than the default order which means this ser-des will be checked before the others.

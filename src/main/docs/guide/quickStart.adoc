@@ -14,12 +14,19 @@ snippet::io.micronaut.rabbitmq.docs.quickstart.ProductClient[tags="imports,clazz
 <2> The ann:configuration.rabbitmq.annotation.Binding[] annotation indicates which binding or routing key the message should be routed to.
 <3> The `send` method accepts single parameter which is the body of the message.
 
+[.lang-typescript]
+NOTE: The client is an abstract class whose methods return `provided()`; Micronaut generates the implementation.
+
 
 At compile time Micronaut will produce an implementation of the above interface. You can retrieve an instance of `ProductClient` either by looking up the bean from the link:{apimicronaut}context/ApplicationContext.html[ApplicationContext] or by injecting the bean with `@Inject`:
 
-snippet::io.micronaut.rabbitmq.docs.quickstart.QuickstartSpec[tags="producer", project-base="docs-examples/example"]
+snippet::io.micronaut.rabbitmq.docs.quickstart.QuickstartSpec[tags="producer", indent=0, project-base="docs-examples/example"]
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 NOTE: Because the `send` method returns `void` this means the method will publish the message and return immediately without any acknowledgement from the broker.
+
+[.lang-typescript]
+NOTE: Because the `send` method returns a `Promise`, the broker confirms the message. The promise is fulfilled once the broker has acknowledged the message, and rejected if it does not.
 
 
 == Creating a RabbitMQ Consumer with @RabbitListener
@@ -34,3 +41,6 @@ snippet::io.micronaut.rabbitmq.docs.quickstart.ProductListener[tags="imports,cla
 <1> The ann:configuration.rabbitmq.annotation.RabbitListener[] is used to designate the bean as a message listener.
 <2> The ann:configuration.rabbitmq.annotation.Queue[] annotation is used to indicate which queue to subscribe to.
 <3> The `receive` method accepts a single parameter which is the body of the message.
+
+[.lang-typescript]
+NOTE: Each event loop has its own instance of a bean, and any of them can receive a message. A listener that keeps what it receives in a field needs `@OneObject`, as here. A listener that keeps no state does not.

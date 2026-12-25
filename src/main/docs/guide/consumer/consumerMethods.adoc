@@ -3,4 +3,8 @@ All methods that consume messages from RabbitMQ must meet the following conditio
 * The method must reside in a class annotated with ann:configuration.rabbitmq.annotation.RabbitListener[].
 * The method must be annotated with ann:configuration.rabbitmq.annotation.Queue[].
 
+[.lang-typescript]
+IMPORTANT: Do not make a listener method `async`. By default the message is acknowledged when the method returns: a failure after an `await` does not reject it and does not reach the exception handler. With `autoAcknowledgment` the message is acknowledged on delivery, and with a `RabbitAcknowledgement` argument by the listener itself, but the failure does not reach the exception handler either. If the listener has to wait for something, call an API that blocks, in a method that is not `async` and is annotated with `@ExecuteOn(TaskExecutors.MESSAGE_CONSUMER)`: it runs on a thread that may block, and a failure is handled as described in this guide. This does not work in a listener annotated with `@OneObject`, which always runs on its event loop: keep blocking calls out of it.
+
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 NOTE: In order for all of the functionality to work as designed in this guide your classes must be compiled with the parameters flag set to `true`. If your application was created with the Micronaut CLI, then that has already been configured for you.
