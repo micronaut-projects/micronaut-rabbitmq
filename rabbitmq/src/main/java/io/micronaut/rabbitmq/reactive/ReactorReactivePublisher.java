@@ -37,6 +37,7 @@ import reactor.core.publisher.MonoSink;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -159,12 +160,21 @@ public class ReactorReactivePublisher implements ReactivePublisher {
      * @see Channel#basicPublish(String, String, AMQP.BasicProperties, byte[])
      */
     protected Mono<RabbitConsumerState> publishRpcInternal(Channel channel, RabbitPublishState publishState) {
-        return returnChannelOnTerminate(channel, Mono.<RabbitConsumerState>create(subscriber -> {
+        Runnable returnChannel = returnChannelOnce(channel, new AtomicBoolean());
+        RpcCancellation cancellation = new RpcCancellation(returnChannel);
+        return Mono.<RabbitConsumerState>create(subscriber -> {
+            if (!cancellation.beginSetup()) {
+                return;
+            }
             Disposable listener = null;
             try {
                 String correlationId = UUID.randomUUID().toString();
                 AMQP.BasicProperties properties = publishState.getProperties().builder().correlationId(correlationId).build();
                 listener = createConsumer(channel, publishState, correlationId, subscriber);
+                if (!cancellation.registerConsumer(listener)) {
+                    // Cancelled while waiting for the broker: do not publish.
+                    return;
+                }
 
                 channel.basicPublish(
                         publishState.getExchange(),
@@ -178,8 +188,10 @@ public class ReactorReactivePublisher implements ReactivePublisher {
                     listener.dispose();
                 }
                 subscriber.error(new MessagingClientException("Failed to publish the message", e));
+            } finally {
+                cancellation.endSetup();
             }
-        }));
+        }).doOnTerminate(returnChannel).doOnCancel(cancellation::cancel);
     }
 
     /**
@@ -323,6 +335,7 @@ public class ReactorReactivePublisher implements ReactivePublisher {
     protected Disposable createConsumer(Channel channel, RabbitPublishState publishState, String correlationId, MonoSink<RabbitConsumerState> emitter) throws IOException {
         String replyTo = publishState.getProperties().getReplyTo();
         AtomicBoolean disposed = new AtomicBoolean();
+        CountDownLatch cancelled = new CountDownLatch(1);
 
         Consumer<String> dispose = (consumerTag) -> {
             if (disposed.compareAndSet(false, true)) {
@@ -330,6 +343,8 @@ public class ReactorReactivePublisher implements ReactivePublisher {
                     channel.basicCancel(consumerTag);
                 } catch (IOException e) {
                     //no-op
+                } finally {
+                    cancelled.countDown();
                 }
             }
         };
@@ -365,6 +380,14 @@ public class ReactorReactivePublisher implements ReactivePublisher {
             @Override
             public void dispose() {
                 dispose.accept(consumerTag);
+                // Another thread may be inside basicCancel already, for example the delivery
+                // callback. Return only once the consumer is really cancelled, so a caller that
+                // goes on to return the channel to the pool does not hand out a consuming channel.
+                try {
+                    cancelled.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
             }
 
             @Override
@@ -372,5 +395,85 @@ public class ReactorReactivePublisher implements ReactivePublisher {
                 return disposed.get();
             }
         };
+    }
+
+    /**
+     * Keeps the channel of an RPC publish checked out until its reply consumer is gone, whatever
+     * order setup and cancellation happen in. RabbitMQ permits only one direct reply-to consumer
+     * per channel, so a channel that goes back to the pool while still consuming (or while the
+     * consumer is still being registered) makes the next RPC on it fail.
+     * <p>
+     * A cancel that arrives while setup is running does not release anything: setup stops at its
+     * next step and releases the channel itself once it is done.
+     */
+    private static final class RpcCancellation {
+
+        private final Runnable returnChannel;
+        private Disposable replyConsumer;
+        private boolean settingUp;
+        private boolean cancelled;
+
+        RpcCancellation(Runnable returnChannel) {
+            this.returnChannel = returnChannel;
+        }
+
+        /**
+         * @return false if the subscriber has already cancelled, so setup must not start
+         */
+        synchronized boolean beginSetup() {
+            if (cancelled) {
+                return false;
+            }
+            settingUp = true;
+            return true;
+        }
+
+        /**
+         * @param consumer The reply consumer that was just registered
+         * @return false if the subscriber cancelled in the meantime, so the message must not be published
+         */
+        synchronized boolean registerConsumer(Disposable consumer) {
+            replyConsumer = consumer;
+            return !cancelled;
+        }
+
+        void endSetup() {
+            boolean release;
+            synchronized (this) {
+                settingUp = false;
+                release = cancelled;
+            }
+            if (release) {
+                release();
+            }
+        }
+
+        void cancel() {
+            synchronized (this) {
+                cancelled = true;
+                if (settingUp) {
+                    return;
+                }
+            }
+            release();
+        }
+
+        /**
+         * Cancels the reply consumer, waiting for any cancel already in progress, and only then
+         * returns the channel to the pool.
+         */
+        private void release() {
+            Disposable consumer;
+            synchronized (this) {
+                consumer = replyConsumer;
+            }
+            try {
+                if (consumer != null) {
+                    consumer.dispose();
+                }
+            } finally {
+                returnChannel.run();
+            }
+        }
     }
 }
