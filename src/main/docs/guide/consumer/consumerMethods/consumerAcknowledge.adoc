@@ -1,7 +1,7 @@
 There are three ways a message can be acknowledged, rejected, or not acknowledged.
 
 . For methods that accept an argument of type api:configuration.rabbitmq.bind.RabbitAcknowledgement[], the message will only be acknowledged when the respective methods on that class are executed.
-. For methods that return any other type, including `void`, the message will be acknowledged if the method does not throw an exception. If an exception is thrown, the message will be rejected.
+. For methods that return any other type, including `void`, the message will be acknowledged if the method does not throw an exception. If an exception is thrown, the message will be rejected. For a method that returns a `CompletionStage` this happens once the stage is complete.
 . In addition, for methods that have @Queue autoAcknowledgment option enabled, the message will be acknowledged once delivered.
 
 === Acknowledgement Type
