@@ -15,6 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class ProductListener:
 
   val messageProperties = CopyOnWriteArrayList[String]()
+  val rawProperties = CopyOnWriteArrayList[String]()
 
   @Queue("product")
   def receive(
@@ -30,7 +31,7 @@ class ProductListener:
     data: Array[Byte],
     @RabbitHeaders headers: java.util.Map[String, Object] // <4>
   ): Unit =
-    messageProperties.add(
+    rawProperties.add(
       s"${headers.get("x-product-sealed")}|${headers.get("x-product-count")}|${headers.get("productSize")}"
     )
 // end::clazz[]

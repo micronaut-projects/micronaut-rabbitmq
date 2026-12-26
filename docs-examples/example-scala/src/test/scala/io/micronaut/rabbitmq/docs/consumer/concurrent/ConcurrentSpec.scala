@@ -10,6 +10,9 @@ import java.util.concurrent.TimeUnit.SECONDS
 
 @MicronautTest
 @Property(name = "spec.name", value = "ConcurrentSpec")
+// The default size depends on the number of processors
+@Property(name = "micronaut.executors.consumer.type", value = "fixed")
+@Property(name = "micronaut.executors.consumer.n-threads", value = "5")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ConcurrentSpec extends RabbitMQProperties:
 
