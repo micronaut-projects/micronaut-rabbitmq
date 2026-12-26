@@ -5,7 +5,7 @@ import io.micronaut.rabbitmq.docs.RabbitMQProperties
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.{Test, TestInstance}
+import org.junit.jupiter.api.{BeforeEach, Test, TestInstance}
 import scala.jdk.CollectionConverters.*
 
 import java.util.concurrent.TimeUnit.SECONDS
@@ -16,6 +16,11 @@ import java.util.concurrent.TimeUnit.SECONDS
 class HeadersSpec extends RabbitMQProperties:
 
   private val expected = Set("true|10|small", "true|20|medium", "true|30|null", "true|40|large")
+
+  @BeforeEach
+  def clearListener(productListener: ProductListener): Unit =
+    productListener.messageProperties.clear()
+    productListener.rawProperties.clear()
 
   @Test
   def testPublishingAndReceivingHeaders(productClient: ProductClient, productListener: ProductListener): Unit =
