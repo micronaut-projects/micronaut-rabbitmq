@@ -35,13 +35,3 @@ micronautBuild {
     importMicronautCatalog("micronaut-serde")
     importMicronautCatalog("micronaut-cache")
 }
-
-dependencyResolutionManagement {
-    repositories {
-        maven {
-            name = providers.gradleProperty('mavenCentralMirrorName').get()
-            url = uri(providers.gradleProperty('mavenCentralMirrorUrl').get())
-        }
-        mavenCentral()
-    }
-}
