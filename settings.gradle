@@ -10,7 +10,7 @@ pluginManagement {
 }
 
 plugins {
-    id 'io.micronaut.build.shared.settings' version '8.3.0'
+    id 'io.micronaut.build.shared.settings' version '8.4.0'
 }
 
 rootProject.name = 'rabbitmq-parent'
@@ -24,6 +24,7 @@ include 'docs-examples:example-groovy'
 include 'docs-examples:example-java'
 include 'docs-examples:example-kotlin'
 include 'docs-examples:example-python'
+include 'docs-examples:example-scala'
 
 enableFeaturePreview 'TYPESAFE_PROJECT_ACCESSORS'
 
