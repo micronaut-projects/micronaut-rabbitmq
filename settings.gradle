@@ -25,6 +25,7 @@ include 'docs-examples:example-java'
 include 'docs-examples:example-kotlin'
 include 'docs-examples:example-python'
 include 'docs-examples:example-scala'
+include 'docs-examples:example-typescript'
 
 enableFeaturePreview 'TYPESAFE_PROJECT_ACCESSORS'
 
@@ -34,4 +35,6 @@ micronautBuild {
     importMicronautCatalog("micronaut-micrometer")
     importMicronautCatalog("micronaut-serde")
     importMicronautCatalog("micronaut-cache")
+    // until Micronaut Core 5.4.0 is released
+    requiresDevelopmentVersion("micronaut-core", "claude/typescript-spike-tsc-api")
 }

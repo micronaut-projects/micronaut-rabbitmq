@@ -17,4 +17,9 @@ snippet::io.micronaut.rabbitmq.docs.exchange.AnimalClient[tags="imports,clazz", 
 Python has no method overloading, so the helper method of the Python example is named `send_animal`. Methods with a body are not implemented by `@RabbitClient` and are invoked as declared.
 ****
 
+[.lang-typescript]
+****
+In TypeScript the two methods need different names, so the one that takes the header value is named `sendAs`. Methods that do not return `provided()` are not implemented by `@RabbitClient` and are invoked as declared.
+****
+
 IMPORTANT: Exchanges must already exist before you can publish messages to them.
