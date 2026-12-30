@@ -8,5 +8,7 @@ snippet::io.micronaut.rabbitmq.docs.rpc.ProductListener[tags="imports,clazz", pr
 
 NOTE: If the reply publish fails for any reason, the original message will be rejected.
 
+A method that returns a `CompletionStage` replies with what the stage completes with. No reply is sent for a `CompletionStage<Void>`.
+
 IMPORTANT: RPC consumer methods must never return a reactive type. Because the resulting publish needs to occur on the same thread and only a single item can be emitted, there is no value in doing so.
 

@@ -1,5 +1,11 @@
 This section documents breaking changes between Micronaut RabbitMq versions:
 
+=== Micronaut RabbitMq 5.2.0
+
+==== Asynchronous listeners are waited for
+
+A `@Queue` method that returns a `CompletionStage` is now waited for: the message is acknowledged or rejected, a reply sent, and the next message delivered once the stage is complete. Before, the stage was ignored, the message was acknowledged as soon as the method returned and a failure of the stage was lost. A method that shouldn't be waited for has to return `void`.
+
 === Micronaut RabbitMq 5.0.0
 
 ==== Deprecations
