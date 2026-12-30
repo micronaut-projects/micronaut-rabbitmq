@@ -401,6 +401,17 @@ interface ProductClient {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Binding, RabbitClient}
+
+@RabbitClient // <b class="conum">(1)</b>
+trait ProductClient:
+
+  @Binding("product") // <b class="conum">(2)</b>
+  def send(data: Array[Byte]): Unit // <b class="conum">(3)</b></code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -427,7 +438,7 @@ interface ProductClient {
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">        self.product_client.send(b"quickstart")</code></pre>
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">self.product_client.send(b"quickstart")</code></pre>
 </div>
 </div>
 <div class="listingblock multi-language-sample">
@@ -438,6 +449,11 @@ interface ProductClient {
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">productClient.send("quickstart".bytes)</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">productClient.send("quickstart".getBytes)</code></pre>
 </div>
 </div>
 <div class="admonitionblock note">
@@ -538,6 +554,23 @@ class ProductListener {
         messageLengths &lt;&lt; new String(data)
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RabbitListener // <b class="conum">(1)</b>
+class ProductListener:
+
+  val messages = CopyOnWriteArrayList[String]()
+
+  @Queue("product") // <b class="conum">(2)</b>
+  def receive(data: Array[Byte]): Unit = // <b class="conum">(3)</b>
+    messages.add(String(data))
+    println(s"Scala received ${data.length} bytes from RabbitMQ")</code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -1371,6 +1404,24 @@ class ConnectionFactoryInterceptor implements BeanCreatedEventListener&lt;Connec
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">package io.micronaut.rabbitmq.docs.config
+
+import com.rabbitmq.client.ConnectionFactory
+import com.rabbitmq.client.impl.DefaultCredentialsProvider
+import io.micronaut.context.event.{BeanCreatedEvent, BeanCreatedEventListener}
+import jakarta.inject.Singleton
+
+@Singleton
+class ConnectionFactoryInterceptor extends BeanCreatedEventListener[ConnectionFactory]:
+
+  override def onCreated(event: BeanCreatedEvent[ConnectionFactory]): ConnectionFactory =
+    val connectionFactory = event.getBean
+    connectionFactory.setCredentialsProvider(DefaultCredentialsProvider("guest", "guest"))
+    connectionFactory</code></pre>
+</div>
+</div>
 <div class="admonitionblock tip">
 <table>
 <tr>
@@ -1675,6 +1726,20 @@ abstract class AnimalClient {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.messaging.annotation.MessageHeader
+import io.micronaut.rabbitmq.annotation.RabbitClient
+
+@RabbitClient("animals") // <b class="conum">(1)</b>
+trait AnimalClient:
+
+  def send(@MessageHeader animalType: String, animal: Animal): Unit // <b class="conum">(2)</b>
+
+  def send(animal: Animal): Unit = // <b class="conum">(3)</b>
+    send(animal.getClass.getSimpleName, animal)</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -1859,6 +1924,19 @@ interface ProductClient {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Binding, RabbitClient}
+
+@RabbitClient
+trait ProductClient:
+
+  @Binding("product") // <b class="conum">(1)</b>
+  def send(data: Array[Byte]): Unit
+
+  def send(@Binding binding: String, data: Array[Byte]): Unit // <b class="conum">(2)</b></code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -1926,6 +2004,17 @@ interface ProductClient {
     @Binding(value = "product", connection = "product-cluster") // <b class="conum">(2)</b>
     void send(byte[] data) // <b class="conum">(3)</b>
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Binding, RabbitClient}
+
+@RabbitClient // <b class="conum">(1)</b>
+trait ProductClient:
+
+  @Binding(value = "product", connection = "product-cluster") // <b class="conum">(2)</b>
+  def send(data: Array[Byte]): Unit // <b class="conum">(3)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -2036,6 +2125,21 @@ interface MandatoryProductClient {
     @Binding("product")
     void send(@Mandatory boolean mandatory, byte[] data) // <b class="conum">(2)</b>
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Binding, Mandatory, RabbitClient}
+
+@RabbitClient
+trait MandatoryProductClient:
+
+  @Binding("product")
+  @Mandatory // <b class="conum">(1)</b>
+  def send(data: Array[Byte]): Unit
+
+  @Binding("product")
+  def send(@Mandatory mandatory: Boolean, data: Array[Byte]): Unit // <b class="conum">(2)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -2173,6 +2277,29 @@ class MyReturnListener extends ChannelInitializer implements ReturnListener {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import com.rabbitmq.client.{AMQP, Channel, ReturnListener}
+import io.micronaut.rabbitmq.connect.ChannelInitializer
+import jakarta.inject.Singleton
+
+@Singleton
+class MyReturnListener extends ChannelInitializer, ReturnListener:
+
+  override def initialize(channel: Channel, name: String): Unit =
+    channel.addReturnListener(this) // <b class="conum">(1)</b>
+
+  override def handleReturn(
+    replyCode: Int,
+    replyText: String,
+    exchange: String,
+    routingKey: String,
+    properties: AMQP.BasicProperties,
+    body: Array[Byte]
+  ): Unit =
+    () // <b class="conum">(2)</b></code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -2303,6 +2430,29 @@ interface ProductClient {
     @Binding("product")
     void send(@RabbitProperty("userId") String user, @RabbitProperty String contentType, byte[] data) // <b class="conum">(3)</b>
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Binding, RabbitClient, RabbitProperty}
+import org.jspecify.annotations.Nullable
+
+@RabbitClient
+@RabbitProperty(name = "appId", value = "myApp") // <b class="conum">(1)</b>
+@RabbitProperty(name = "userId", value = "admin")
+trait ProductClient:
+
+  @Binding("product")
+  @RabbitProperty(name = "contentType", value = "application/json") // <b class="conum">(2)</b>
+  @RabbitProperty(name = "userId", value = "guest")
+  def send(data: Array[Byte]): Unit
+
+  @Binding("product")
+  def send(
+    @RabbitProperty("userId") user: String,
+    @Nullable @RabbitProperty contentType: String, // <b class="conum">(3)</b>
+    data: Array[Byte]
+  ): Unit</code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -2472,6 +2622,36 @@ interface ProductClient {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.messaging.annotation.MessageHeader
+import io.micronaut.rabbitmq.annotation.{Binding, RabbitClient, RabbitHeaders}
+import org.jspecify.annotations.Nullable
+
+@RabbitClient
+@MessageHeader(name = "x-product-sealed", value = "true") // <b class="conum">(1)</b>
+@MessageHeader(name = "productSize", value = "large")
+trait ProductClient:
+
+  @Binding("product")
+  @MessageHeader(name = "x-product-count", value = "10") // <b class="conum">(2)</b>
+  @MessageHeader(name = "productSize", value = "small")
+  def send(data: Array[Byte]): Unit
+
+  @Binding("product")
+  def send(
+    @Nullable @MessageHeader productSize: String, // <b class="conum">(3)</b>
+    @MessageHeader("x-product-count") count: Long,
+    data: Array[Byte]
+  ): Unit
+
+  @Binding("product")
+  def send(
+    @RabbitHeaders headers: java.util.Map[String, Object], // <b class="conum">(4)</b>
+    data: Array[Byte]
+  ): Unit</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -2602,6 +2782,23 @@ interface ProductClient {
     @Binding("product")
     CompletableFuture&lt;Void&gt; sendFuture(byte[] data) // <b class="conum">(2)</b>
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Binding, RabbitClient}
+import org.reactivestreams.Publisher
+
+import java.util.concurrent.CompletableFuture
+
+@RabbitClient
+trait ProductClient:
+
+  @Binding("product")
+  def sendPublisher(data: Array[Byte]): Publisher[Void] // <b class="conum">(1)</b>
+
+  @Binding("product")
+  def sendFuture(data: Array[Byte]): CompletableFuture[Void] // <b class="conum">(2)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -2833,6 +3030,22 @@ class ProductListener {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RabbitListener
+class ProductListener:
+
+  val messageLengths = CopyOnWriteArrayList[Int]()
+
+  @Queue("product") // <b class="conum">(1)</b>
+  def receive(data: Array[Byte]): Unit =
+    messageLengths.add(data.length)</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -2918,6 +3131,23 @@ class ProductListener {
         messageLengths &lt;&lt; new String(data)
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RabbitListener
+class ProductListener:
+
+  val messages = CopyOnWriteArrayList[String]()
+
+  @Queue(value = "product", connection = "product-cluster") // <b class="conum">(1)</b>
+  def receive(data: Array[Byte]): Unit =
+    messages.add(String(data))
+    println(s"Scala received ${data.length} bytes from RabbitMQ")</code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -3017,6 +3247,23 @@ class ProductListener {
         messageLengths &lt;&lt; new String(data)
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RabbitListener
+class ProductListener:
+
+  val messages = CopyOnWriteArrayList[String]()
+
+  @Queue(value = "product", executor = "product-listener") // <b class="conum">(1)</b>
+  def receive(data: Array[Byte]): Unit =
+    messages.add(String(data))
+    println(s"Scala received ${data.length} bytes from RabbitMQ")</code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -3236,6 +3483,29 @@ class ProductListener {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener, RabbitProperty}
+import org.jspecify.annotations.Nullable
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RabbitListener
+class ProductListener:
+
+  val messageProperties = CopyOnWriteArrayList[String]()
+
+  @Queue("product")
+  @RabbitProperty(name = "x-priority", value = "10", `type` = classOf[Integer]) // <b class="conum">(1)</b>
+  def receive(
+    data: Array[Byte],
+    @RabbitProperty("userId") user: String, // <b class="conum">(2)</b>
+    @Nullable @RabbitProperty contentType: String, // <b class="conum">(3)</b>
+    appId: String // <b class="conum">(4)</b>
+  ): Unit =
+    messageProperties.add(s"$user|$contentType|$appId")</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -3413,6 +3683,39 @@ class ProductListener {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.messaging.annotation.MessageHeader
+import io.micronaut.rabbitmq.annotation.{Queue, RabbitHeaders, RabbitListener}
+import org.jspecify.annotations.Nullable
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RabbitListener
+class ProductListener:
+
+  val messageProperties = CopyOnWriteArrayList[String]()
+  val rawProperties = CopyOnWriteArrayList[String]()
+
+  @Queue("product")
+  def receive(
+    data: Array[Byte],
+    @MessageHeader("x-product-sealed") isSealed: Boolean, // <b class="conum">(1)</b>
+    @MessageHeader("x-product-count") count: Long, // <b class="conum">(2)</b>
+    @Nullable @MessageHeader productSize: String // <b class="conum">(3)</b>
+  ): Unit =
+    messageProperties.add(s"$isSealed|$count|$productSize")
+
+  @Queue("product")
+  def receive(
+    data: Array[Byte],
+    @RabbitHeaders headers: java.util.Map[String, Object] // <b class="conum">(4)</b>
+  ): Unit =
+    rawProperties.add(
+      s"${headers.get("x-product-sealed")}|${headers.get("x-product-count")}|${headers.get("productSize")}"
+    )</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -3546,6 +3849,30 @@ class ProductListener {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import com.rabbitmq.client.{BasicProperties, Channel, Envelope}
+import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RabbitListener
+class ProductListener:
+
+  val messages = CopyOnWriteArrayList[String]()
+
+  @Queue("product")
+  def receive(
+    data: Array[Byte],
+    envelope: Envelope, // <b class="conum">(1)</b>
+    basicProperties: BasicProperties, // <b class="conum">(2)</b>
+    channel: Channel // <b class="conum">(3)</b>
+  ): Unit =
+    messages.add(
+      s"exchange: [${envelope.getExchange}], routingKey: [${envelope.getRoutingKey}], contentType: [${basicProperties.getContentType}]"
+    )</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -3675,6 +4002,18 @@ import java.lang.annotation.Target
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.core.bind.annotation.Bindable
+
+import scala.annotation.StaticAnnotation
+
+@Bindable // <b class="conum">(1)</b>
+class DeliveryTag extends StaticAnnotation, java.lang.annotation.Annotation:
+
+  override def annotationType(): Class[? &lt;: java.lang.annotation.Annotation] = classOf[DeliveryTag]</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -3790,6 +4129,24 @@ class DeliveryTagAnnotationBinder implements RabbitAnnotatedArgumentBinder&lt;De
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.core.bind.ArgumentBinder.BindingResult
+import io.micronaut.core.convert.{ArgumentConversionContext, ConversionService}
+import io.micronaut.rabbitmq.bind.{RabbitAnnotatedArgumentBinder, RabbitConsumerState}
+import jakarta.inject.Singleton
+
+@Singleton // <b class="conum">(1)</b>
+class DeliveryTagAnnotationBinder(conversionService: ConversionService) // <b class="conum">(3)</b>
+  extends RabbitAnnotatedArgumentBinder[DeliveryTag]: // <b class="conum">(2)</b>
+
+  override def getAnnotationType: Class[DeliveryTag] = classOf[DeliveryTag]
+
+  override def bind(context: ArgumentConversionContext[Object], source: RabbitConsumerState): BindingResult[Object] =
+    val deliveryTag = source.getEnvelope.getDeliveryTag // <b class="conum">(4)</b>
+    () =&gt; conversionService.convert(deliveryTag, context) // <b class="conum">(5)</b></code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -3893,6 +4250,22 @@ class ProductListener {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+
+import java.util.concurrent.ConcurrentHashMap
+
+@RabbitListener
+class ProductListener:
+
+  val messages = ConcurrentHashMap.newKeySet[Long]()
+
+  @Queue("product")
+  def receive(data: Array[Byte], @DeliveryTag tag: Long): Unit = // <b class="conum">(1)</b>
+    messages.add(tag)</code></pre>
+</div>
+</div>
 </div>
 <div class="sect3">
 <h4 id="_type_binding">Type Binding</h4>
@@ -3984,6 +4357,15 @@ class ProductInfo {
         productSealed
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">case class ProductInfo(
+  size: Option[String], // <b class="conum">(1)</b>
+  count: Long, // <b class="conum">(2)</b>
+  isSealed: Boolean // <b class="conum">(3)</b>
+)</code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -4222,6 +4604,43 @@ class ProductInfoTypeBinder implements RabbitTypeArgumentBinder&lt;ProductInfo&g
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.core.`type`.Argument
+import io.micronaut.core.bind.ArgumentBinder.BindingResult
+import io.micronaut.core.convert.{ArgumentConversionContext, ConversionError, ConversionService}
+import io.micronaut.rabbitmq.bind.{RabbitConsumerState, RabbitHeaderConvertibleValues, RabbitTypeArgumentBinder}
+import jakarta.inject.Singleton
+
+import java.util.Optional
+import scala.jdk.OptionConverters.*
+
+@Singleton // <b class="conum">(1)</b>
+class ProductInfoTypeBinder(conversionService: ConversionService) // <b class="conum">(3)</b>
+  extends RabbitTypeArgumentBinder[ProductInfo]: // <b class="conum">(2)</b>
+
+  override val argumentType: Argument[ProductInfo] = Argument.of(classOf[ProductInfo])
+
+  override def bind(context: ArgumentConversionContext[ProductInfo], source: RabbitConsumerState): BindingResult[ProductInfo] =
+    Option(source.getProperties.getHeaders) match // <b class="conum">(4)</b>
+      case None =&gt; BindingResult.empty()
+      case Some(rawHeaders) =&gt;
+        val headers = RabbitHeaderConvertibleValues(rawHeaders, conversionService)
+        val size = headers.get("productSize", classOf[String]).toScala // <b class="conum">(5)</b>
+        val count = headers.get("x-product-count", classOf[Long]).toScala // <b class="conum">(6)</b>
+        val isSealed = headers.get("x-product-sealed", classOf[Boolean]).toScala // <b class="conum">(7)</b>
+
+        (count, isSealed) match
+          case (Some(count), Some(isSealed)) if headers.getConversionErrors.isEmpty =&gt;
+            () =&gt; Optional.of(ProductInfo(size, count, isSealed)) // <b class="conum">(8)</b>
+          case _ =&gt;
+            new BindingResult[ProductInfo]:
+              override def getValue: Optional[ProductInfo] = Optional.empty()
+
+              override def getConversionErrors: java.util.List[ConversionError] =
+                headers.getConversionErrors // <b class="conum">(9)</b></code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -4386,6 +4805,27 @@ class ProductListener {
         }
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+import io.micronaut.rabbitmq.bind.RabbitAcknowledgement
+
+import java.util.concurrent.atomic.AtomicInteger
+
+@RabbitListener
+class ProductListener:
+
+  val messageCount = AtomicInteger()
+
+  @Queue("product") // <b class="conum">(1)</b>
+  def receive(data: Array[Byte], acknowledgement: RabbitAcknowledgement): Unit = // <b class="conum">(2)</b>
+    val count = messageCount.getAndIncrement()
+    if count == 0 then
+      acknowledgement.nack(false, true) // <b class="conum">(3)</b>
+    else if count &gt; 3 then
+      acknowledgement.ack(true) // <b class="conum">(4)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -4617,6 +5057,23 @@ class ProductListener {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+
+import java.util.concurrent.CopyOnWriteArraySet
+
+@RabbitListener
+class ProductListener:
+
+  val threads = CopyOnWriteArraySet[String]()
+
+  @Queue(value = "product", numberOfConsumers = "5") // <b class="conum">(1)</b>
+  def receive(data: Array[Byte]): Unit =
+    threads.add(Thread.currentThread.getName) // <b class="conum">(2)</b>
+    Thread.sleep(500)</code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -4775,6 +5232,22 @@ class MyStartingEventListener implements ApplicationEventListener&lt;RabbitConsu
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.event.ApplicationEventListener
+import io.micronaut.rabbitmq.event.RabbitConsumerStarting
+import jakarta.inject.Singleton
+import org.slf4j.LoggerFactory
+
+@Singleton
+class MyStartingEventListener extends ApplicationEventListener[RabbitConsumerStarting]:
+
+  private val LOG = LoggerFactory.getLogger(classOf[MyStartingEventListener])
+
+  override def onApplicationEvent(event: RabbitConsumerStarting): Unit =
+    LOG.info("RabbitMQ consumer: {} (method: {}) is subscribing to: {}", event.getSource, event.getMethod, event.getQueue)</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <div class="title">Handling <code>RabbitConsumerStarted</code> events</div>
 <p>To take any actions right after consumers are subscribed to a queue, listen to application event <a href="../api/io/micronaut/rabbitmq/event/RabbitConsumerStarted.html">RabbitConsumerStarted</a>:</p>
@@ -4850,6 +5323,22 @@ class MyStartedEventListener implements ApplicationEventListener&lt;RabbitConsum
       event.source, event.method, event.queue);
   }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.context.event.ApplicationEventListener
+import io.micronaut.rabbitmq.event.RabbitConsumerStarted
+import jakarta.inject.Singleton
+import org.slf4j.LoggerFactory
+
+@Singleton
+class MyStartedEventListener extends ApplicationEventListener[RabbitConsumerStarted]:
+
+  private val LOG = LoggerFactory.getLogger(classOf[MyStartedEventListener])
+
+  override def onApplicationEvent(event: RabbitConsumerStarted): Unit =
+    LOG.info("RabbitMQ consumer: {} (method: {}) just subscribed to: {}", event.getSource, event.getMethod, event.getQueue)</code></pre>
 </div>
 </div>
 
@@ -4958,6 +5447,22 @@ interface ProductClient {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Binding, RabbitClient, RabbitProperty}
+import org.reactivestreams.Publisher
+
+@RabbitClient
+@RabbitProperty(name = "replyTo", value = "amq.rabbitmq.reply-to") // <b class="conum">(1)</b>
+trait ProductClient:
+
+  @Binding("product")
+  def send(data: String): String // <b class="conum">(2)</b>
+
+  @Binding("product")
+  def sendReactive(data: String): Publisher[String] // <b class="conum">(3)</b></code></pre>
+</div>
+</div>
 <div class="colist arabic">
 <table>
 <tr>
@@ -5054,6 +5559,18 @@ class ProductListener {
         data.toUpperCase() // <b class="conum">(2)</b>
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.rabbitmq.annotation.{Queue, RabbitListener}
+
+@RabbitListener
+class ProductListener:
+
+  @Queue("product")
+  def toUpperCase(data: String): String = // <b class="conum">(1)</b>
+    data.toUpperCase // <b class="conum">(2)</b></code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -5261,6 +5778,34 @@ class ChannelPoolListener extends ChannelInitializer { // <b class="conum">(2)</
         channel.queueBind("snakes", "animals", "", snakeArgs)
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import com.rabbitmq.client.Channel
+import io.micronaut.rabbitmq.connect.ChannelInitializer
+import jakarta.inject.Singleton
+
+import scala.jdk.CollectionConverters.*
+
+@Singleton // <b class="conum">(1)</b>
+class ChannelPoolListener extends ChannelInitializer: // <b class="conum">(2)</b>
+
+  override def initialize(channel: Channel, name: String): Unit = // <b class="conum">(3)</b>
+    //docs/quickstart
+    val args = Map[String, Object]("x-max-priority" -&gt; Int.box(100))
+    channel.queueDeclare("product", false, false, false, args.asJava) // <b class="conum">(4)</b>
+
+    //docs/exchange
+    channel.exchangeDeclare("animals", "headers", false)
+    channel.queueDeclare("snakes", false, false, false, null)
+    channel.queueDeclare("cats", false, false, false, null)
+
+    val catArgs = Map[String, Object]("x-match" -&gt; "all", "animalType" -&gt; "Cat")
+    channel.queueBind("cats", "animals", "", catArgs.asJava)
+
+    val snakeArgs = Map[String, Object]("x-match" -&gt; "all", "animalType" -&gt; "Snake")
+    channel.queueBind("snakes", "animals", "", snakeArgs.asJava)</code></pre>
 </div>
 </div>
 <div class="colist arabic">
@@ -5528,6 +6073,44 @@ class ProductInfoSerDes implements RabbitMessageSerDes&lt;ProductInfo&gt; { // <
         argument.type.isAssignableFrom(ProductInfo)
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">import io.micronaut.core.`type`.Argument
+import io.micronaut.core.convert.ConversionService
+import io.micronaut.rabbitmq.bind.RabbitConsumerState
+import io.micronaut.rabbitmq.intercept.MutableBasicProperties
+import io.micronaut.rabbitmq.serdes.RabbitMessageSerDes
+import jakarta.inject.Singleton
+import org.jspecify.annotations.Nullable
+
+import java.nio.charset.StandardCharsets.UTF_8
+import scala.jdk.OptionConverters.*
+
+@Singleton // <b class="conum">(1)</b>
+class ProductInfoSerDes(conversionService: ConversionService) // <b class="conum">(3)</b>
+  extends RabbitMessageSerDes[ProductInfo]: // <b class="conum">(2)</b>
+
+  override def deserialize(consumerState: RabbitConsumerState, argument: Argument[ProductInfo]): ProductInfo = // <b class="conum">(4)</b>
+    String(consumerState.getBody, UTF_8).split("\\|", -1) match
+      case Array(size, rawCount, rawSealed) =&gt;
+        val productInfo =
+          for
+            count &lt;- conversionService.convert(rawCount, classOf[Long]).toScala
+            isSealed &lt;- conversionService.convert(rawSealed, classOf[Boolean]).toScala
+          yield ProductInfo(Option(size).filter(_ != "null"), count, isSealed)
+        productInfo.orNull
+      case _ =&gt; null
+
+  override def serialize(@Nullable data: ProductInfo, properties: MutableBasicProperties): Array[Byte] = // <b class="conum">(5)</b>
+    if data == null then null
+    else
+      require(!data.size.exists(size =&gt; size == "null" || size.contains("|")), "The format cannot represent this size")
+      s"${data.size.getOrElse("null")}|${data.count}|${data.isSealed}".getBytes(UTF_8)
+
+  override def supports(argument: Argument[ProductInfo]): Boolean = // <b class="conum">(6)</b>
+    argument.getType == classOf[ProductInfo]</code></pre>
 </div>
 </div>
 <div class="colist arabic">
