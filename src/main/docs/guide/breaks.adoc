@@ -1,5 +1,13 @@
 This section documents breaking changes between Micronaut RabbitMq versions:
 
+=== Micronaut RabbitMq 5.2.0
+
+==== The RPC timeout is applied
+
+From 3.0.0 to 5.1, `rabbitmq.rpc.timeout` (10 seconds by default) had no effect, so an RPC call made through a `@RabbitClient` waited for its reply indefinitely.
+The timeout is applied again: a call without a reply within the timeout fails with a `TimeoutException`, which blocking methods throw wrapped in a `RabbitClientException`.
+If replies can take longer, raise `rabbitmq.rpc.timeout` (or `rabbitmq.servers.<name>.rpc.timeout`).
+
 === Micronaut RabbitMq 5.0.0
 
 ==== Deprecations
