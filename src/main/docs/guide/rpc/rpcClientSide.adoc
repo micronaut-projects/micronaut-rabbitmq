@@ -2,7 +2,7 @@ The "client side" in this case starts by publishing a message. A consumer somewh
 
 snippet::io.micronaut.rabbitmq.docs.rpc.ProductClient[tags="imports,clazz", project-base="docs-examples/example"]
 
-[.lang-java.lang-kotlin.lang-groovy.lang-python]
+[.lang-java.lang-kotlin.lang-groovy.lang-scala.lang-python]
 --
 <1> The reply to property is set. This could be placed on individual methods.
 <2> The send method is blocking and will return when the response is received.
