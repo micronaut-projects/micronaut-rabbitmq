@@ -74,7 +74,7 @@ public class ReactorReactivePublisher implements ReactivePublisher {
      */
     public ReactorReactivePublisher(@Parameter ChannelPool channelPool,
                                     @Parameter RabbitConnectionFactoryConfig config,
-                                    @Named(TaskExecutors.IO) Executor executor) {
+                                    @Named(TaskExecutors.BLOCKING) Executor executor) {
         this.channelPool = channelPool;
         this.config = config;
         this.executor = executor;
@@ -176,8 +176,9 @@ public class ReactorReactivePublisher implements ReactivePublisher {
             Disposable.Swap listener = Disposables.swap();
             // RabbitMQ allows one direct reply-to consumer per channel. So after a cancel, e.g. by the RPC timeout,
             // the channel goes back to the pool only once the setup below is done with it and the reply consumer
-            // is cancelled. Whichever of the setup and the cancel ends last does that, on the executor, because
-            // basicCancel waits for the broker and the RPC timeout signals the caller only after the cancel returns.
+            // is cancelled. Whichever of the setup and the cancel ends last does that, on the blocking executor,
+            // because basicCancel waits for the broker and the RPC timeout signals the caller only after the cancel
+            // returns. It is not the IO executor, as RabbitMQIntroductionAdvice delivers the signal there.
             int setupAndCancel = 2;
             AtomicInteger setupAndCancelLeft = new AtomicInteger(setupAndCancel);
             Runnable cleanup = () -> {

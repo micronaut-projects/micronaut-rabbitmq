@@ -47,7 +47,7 @@ class ReactiveChannelSpec extends AbstractRabbitMQTest {
             }
         })
 
-        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.IO)))
+        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.BLOCKING)))
         List<Mono> monos = ["abc", "def", "ghi", "jkl"].collect {
             Mono.from(reactiveChannel.publish(new RabbitPublishState("", "abc", false, new AMQP.BasicProperties.Builder().build(), it.bytes)))
         }
@@ -80,7 +80,7 @@ class ReactiveChannelSpec extends AbstractRabbitMQTest {
                 messageCount.incrementAndGet()
             }
         })
-        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.IO)))
+        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.BLOCKING)))
 
         when:
         reactiveChannel
@@ -112,7 +112,7 @@ class ReactiveChannelSpec extends AbstractRabbitMQTest {
 
         ChannelPool channelPool = applicationContext.getBean(ChannelPool)
         AtomicInteger integer = new AtomicInteger(75)
-        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.IO)))
+        ReactorReactivePublisher reactiveChannel = new ReactorReactivePublisher(channelPool, new SingleRabbitConnectionFactoryConfig(), applicationContext.getBean(Executor, Qualifiers.byName(TaskExecutors.BLOCKING)))
         AtomicInteger messageCount = new AtomicInteger()
         Channel consumeChannel = channelPool.channel
 
